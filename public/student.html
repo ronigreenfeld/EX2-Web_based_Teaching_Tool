@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>EduFlow - Student Attendance</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#faf7f2">
+  <!-- Socket.io -->
+  <script src="/socket.io/socket.io.js"></script>
+</head>
+<body style="background: var(--bg-primary);">
+
+  <!-- iOS PWA Installation Gate Modal -->
+  <div id="iosInstallGateModal" style="display: none; position: fixed; inset: 0; background: rgba(28, 25, 23, 0.45); backdrop-filter: blur(8px); z-index: 1000; flex-direction: column; align-items: center; justify-content: center; padding: 2rem; text-align: center;">
+    <div class="glass-card" style="max-width: 360px; border-color: var(--accent-emerald); box-shadow: var(--shadow-elevated);">
+      <div style="font-size: 3rem; margin-bottom: 0.8rem;">📲</div>
+      <h2 class="text-emerald" style="font-size: 1.4rem; margin-bottom: 0.6rem;">Add to Home Screen</h2>
+      <p class="text-muted" style="font-size: 0.9rem; margin-bottom: 1.2rem; line-height: 1.5;">
+        To enable on-demand background attendance alerts on your iPhone:
+      </p>
+      <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); padding: 1rem; border-radius: var(--radius-sm); text-align: left; font-size: 0.85rem; margin-bottom: 1.2rem; color: var(--text-main);">
+        <p style="margin-bottom: 0.5rem;">1. Tap the <strong>Share</strong> button (⬆️) in Safari.</p>
+        <p>2. Scroll down and select <strong>'Add to Home Screen'</strong> (➕).</p>
+      </div>
+      <button id="gateBypassBtn" class="btn btn-outline" style="width: 100%; font-size: 0.85rem;">
+        Continue in Browser (Demo Mode)
+      </button>
+    </div>
+  </div>
+
+  <!-- Mobile Clean Wrapper -->
+  <div class="mobile-wrapper">
+
+    <!-- Clean Header -->
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.2rem;">
+      <div style="display: flex; align-items: center; gap: 0.5rem;">
+        <span style="font-size: 1.3rem;">⚡</span>
+        <span style="font-family: var(--font-display); font-weight: 800; font-size: 1.15rem; color: var(--text-main);">EduFlow Student</span>
+      </div>
+      <span id="connectionBadge" class="badge-status badge-present" style="font-size: 0.7rem;">PWA Standalone</span>
+    </div>
+
+    <!-- 1. Student Identification / Login Screen -->
+    <div id="studentLoginScreen" class="glass-card">
+      <div style="font-size: 2.2rem; margin-bottom: 0.4rem;">🎓</div>
+      <h2 style="font-size: 1.4rem; margin-bottom: 0.3rem;">Student Check-in</h2>
+      <p class="text-muted" style="font-size: 0.85rem; margin-bottom: 1.2rem;">
+        Enter your Student ID to access your semester schedule and lecture check-in
+      </p>
+
+      <form id="studentLoginForm">
+        <div class="form-group">
+          <label class="form-label">Student ID</label>
+          <input type="text" id="loginStudentId" class="form-input" placeholder="e.g. 20102" required style="font-size: 1.25rem; font-weight: 700; color: var(--accent-cyan); letter-spacing: 0.05em;">
+        </div>
+
+        <!-- Dynamic Auto-Detected Name Badge -->
+        <div id="autoDetectedNameBadge" style="display: none; background: var(--accent-emerald-light); border: 1px solid rgba(21, 128, 61, 0.25); border-radius: var(--radius-sm); padding: 0.6rem 0.8rem; margin-bottom: 0.8rem;">
+          <div style="font-size: 0.9rem; color: var(--accent-emerald); font-weight: 700;">👋 Welcome, <span id="autoDetectedNameText">Student</span>!</div>
+          <div class="text-subtle" style="font-size: 0.72rem; margin-top: 0.15rem;">Verified from university course catalog ✓</div>
+        </div>
+
+        <button type="submit" id="loginSubmitBtn" class="btn btn-primary" style="width: 100%; padding: 0.85rem; font-size: 0.95rem;">
+          Continue to Schedule & Check-in ➔
+        </button>
+
+        <!-- Demo Quick Select Chips -->
+        <div style="margin-top: 1.2rem; border-top: 1px solid var(--border-color); padding-top: 0.8rem;">
+          <span class="text-subtle" style="font-size: 0.75rem; display: block; margin-bottom: 0.4rem; font-weight: 600;">Demo Quick Select (Click to fill):</span>
+          <div style="display: flex; flex-wrap: wrap; gap: 0.4rem;">
+            <button type="button" class="btn btn-outline demo-chip" data-id="20102" style="font-size: 0.75rem; padding: 0.3rem 0.6rem;">20102 (Liam - CS101, EE302)</button>
+            <button type="button" class="btn btn-outline demo-chip" data-id="20101" style="font-size: 0.75rem; padding: 0.3rem 0.6rem;">20101 (Emily - CS101, MATH201)</button>
+            <button type="button" class="btn btn-outline demo-chip" data-id="20103" style="font-size: 0.75rem; padding: 0.3rem 0.6rem;">20103 (Noa - CS101)</button>
+          </div>
+        </div>
+      </form>
+    </div>
+
+    <!-- 2. Student Hub Screen (PIN Check-in or Choose from My Courses) -->
+    <div id="studentHubScreen" class="glass-card" style="display: none;">
+      <!-- Profile Header Pill -->
+      <div style="background: var(--accent-cyan-light); border: 1px solid rgba(2, 132, 199, 0.25); border-radius: 10px; padding: 0.8rem 1rem; margin-bottom: 1.3rem; display: flex; justify-content: space-between; align-items: center;">
+        <div>
+          <div style="font-size: 0.95rem; font-weight: 700; color: var(--text-main);">👋 <span id="hubStudentName">Student</span></div>
+          <div class="text-subtle" style="font-size: 0.75rem;">ID: <code id="hubStudentId" class="text-cyan" style="font-family: var(--font-mono); font-weight: 700;">-----</code> • Identified 🔒</div>
+        </div>
+        <button id="switchStudentBtn" type="button" class="btn btn-outline" style="padding: 0.3rem 0.65rem; font-size: 0.75rem;">
+          Switch Student
+        </button>
+      </div>
+
+      <!-- Option 1: Enter Lecture PIN -->
+      <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 1.2rem; margin-bottom: 1.3rem;">
+        <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.3rem;">
+          <span style="font-size: 1.2rem;">🔑</span>
+          <h3 style="font-size: 1.05rem; font-weight: 700; margin: 0; color: var(--text-main);">Enter Lecture PIN</h3>
+        </div>
+        <p class="text-muted" style="font-size: 0.8rem; margin-bottom: 0.8rem;">
+          Type the 4-digit PIN projected on the classroom board:
+        </p>
+
+        <form id="pinJoinForm">
+          <div class="form-group" style="margin-bottom: 0.6rem;">
+            <input type="number" id="inputPin" class="form-input" placeholder="----" required style="font-size: 1.8rem; letter-spacing: 0.2em; text-align: center; font-weight: 800; color: var(--accent-emerald); font-family: var(--font-mono);">
+          </div>
+
+          <!-- Inline Error Banner for Invalid PIN -->
+          <div id="pinErrorMessage" style="display: none; background: var(--accent-red-light); border: 1px solid rgba(220, 38, 38, 0.3); border-radius: var(--radius-sm); padding: 0.6rem 0.8rem; margin-bottom: 0.8rem; font-size: 0.82rem; color: var(--accent-red);">
+            ❌ Invalid or inactive lecture PIN. Please verify the code on the screen and try again.
+          </div>
+
+          <button type="submit" id="joinByPinBtn" class="btn btn-primary" style="width: 100%; padding: 0.75rem; font-size: 0.95rem; font-weight: 700;">
+            Connect to Lecture ➔
+          </button>
+        </form>
+      </div>
+
+      <!-- Option 2: My Enrolled Courses List -->
+      <div>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.6rem;">
+          <div style="display: flex; align-items: center; gap: 0.4rem;">
+            <span style="font-size: 1.1rem;">📚</span>
+            <h3 style="font-size: 0.95rem; font-weight: 700; margin: 0; color: var(--accent-cyan);">My Enrolled Courses</h3>
+          </div>
+          <span class="text-subtle" style="font-size: 0.72rem; font-weight: 600;">Select active lecture</span>
+        </div>
+
+        <div id="studentCoursesList" style="display: flex; flex-direction: column; gap: 0.6rem;">
+          <!-- Dynamically populated with active/inactive courses -->
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Standby Screen (Calm, Minimal, Phone in Pocket) -->
+    <div id="studentStandbyScreen" class="glass-card" style="display: none; text-align: center; padding: 2rem 1.5rem;">
+      <div style="background: var(--accent-emerald-light); border: 1px solid rgba(21, 128, 61, 0.25); border-radius: 12px; padding: 1.2rem; margin-bottom: 1.2rem;">
+        <div style="font-size: 2.5rem; margin-bottom: 0.3rem;">👋</div>
+        <h2 class="text-emerald" style="font-size: 1.35rem; margin-bottom: 0.2rem;">Welcome, <span id="standbyStudentName">Student</span>!</h2>
+        <p class="text-muted" style="font-size: 0.85rem; margin-top: 0.2rem;">You are connected to the lecture. Phone can stay in your pocket 🔒</p>
+      </div>
+      
+      <!-- Detailed Course, Lesson, Room & Time Info -->
+      <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 0.9rem; margin: 1rem 0; text-align: left; font-size: 0.85rem;">
+        <div style="font-weight: 700; color: var(--accent-cyan); font-size: 0.95rem;" id="standbyCourseName">Loading Course...</div>
+        <div class="text-muted" style="margin-top: 0.25rem;" id="standbyLessonDetails">Loading details...</div>
+        <div class="text-subtle" style="font-size: 0.78rem; margin-top: 0.25rem;">PIN: <strong id="standbyPinDisplay" class="text-emerald" style="font-family: var(--font-mono); font-weight: 800;">----</strong></div>
+      </div>
+
+      <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 1.2rem; text-align: left; margin-bottom: 1.5rem;">
+        <p style="font-size: 0.85rem; color: var(--text-muted); line-height: 1.6;">
+          • <strong>Phone stays locked in pocket:</strong> Microphone is OFF 100% of the time.<br>
+          • <strong>Zero battery drain:</strong> No continuous background recording.<br>
+          • <strong>Haptic alert:</strong> Device will vibrate when lecturer initiates attendance check.
+        </p>
+      </div>
+
+      <!-- Remote Zoom Verification Section (Shown if lecturer enabled hybrid mode) -->
+      <div id="remoteZoomSection" style="display: none; border-top: 1px solid var(--border-color); padding-top: 1rem; margin-top: 1rem; text-align: left;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
+          <span style="font-size: 0.85rem; font-weight: 700; color: var(--accent-cyan);">🌐 Attending Remotely via Zoom?</span>
+          <span class="badge-status badge-present" style="font-size: 0.65rem;">Hybrid Active</span>
+        </div>
+        <p class="text-subtle" style="font-size: 0.75rem; margin-bottom: 0.6rem;">
+          Enter the Zoom passcode provided by the lecturer:
+        </p>
+        <div style="display: flex; gap: 0.5rem;">
+          <input type="text" id="studentZoomPasscode" class="form-input" placeholder="ZOOM101" style="font-size: 0.9rem; padding: 0.4rem 0.6rem; text-transform: uppercase;">
+          <button id="verifyZoomBtn" class="btn btn-cyan" style="white-space: nowrap; font-size: 0.85rem; padding: 0.4rem 0.8rem;">
+            Verify Remote
+          </button>
+        </div>
+        <div id="zoomVerificationStatus" style="font-size: 0.8rem; margin-top: 0.5rem; display: none;"></div>
+      </div>
+
+      <!-- Leave / Return to Home Screen Button (Requirement 3) -->
+      <button id="leaveSessionBtn" type="button" class="btn btn-outline" style="width: 100%; margin-top: 0.5rem; border-color: rgba(220, 38, 38, 0.3); color: var(--accent-red); font-size: 0.85rem; padding: 0.65rem;">
+        🚪 Leave Lecture / Return to Home Screen
+      </button>
+
+      <!-- Demo Simulator Mode (For classroom presentation) -->
+      <div style="border-top: 1px solid var(--border-color); padding-top: 1rem; margin-top: 1.5rem; text-align: left;">
+        <span class="form-label" style="font-size: 0.75rem; color: var(--accent-cyan);">🔬 10-Minute Demo Simulator Mode:</span>
+        <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; cursor: pointer; color: var(--text-muted); margin-top: 0.3rem;">
+          <input type="checkbox" id="simulateHallwayToggle">
+          <span>Simulate being outside in hallway (Force Mismatch)</span>
+        </label>
+      </div>
+    </div>
+
+    <!-- 4. Active Checkpoint Modal / Screen -->
+    <div id="studentCheckpointScreen" style="display: none;">
+      
+      <!-- Prompt View: 45s Warning -->
+      <div id="checkpointPromptView" class="glass-card" style="text-align: center; padding: 2rem 1.5rem; border-color: var(--accent-emerald);">
+        <div style="font-size: 3rem; margin-bottom: 0.8rem;">⏱️🔔</div>
+        <h2 id="checkpointNumberTitle" class="text-emerald" style="font-size: 1.5rem; margin-bottom: 0.4rem;">Attendance Check Active</h2>
+        <p class="text-muted" style="font-size: 0.9rem; margin-bottom: 2rem;">Tap below to verify shared classroom acoustics.</p>
+
+        <button id="startSamplingBtn" class="btn btn-primary btn-large" style="width: 100%;">
+          🎙️ I Am In Class – Verify Now (3s)
+        </button>
+        <p class="text-subtle" style="font-size: 0.75rem; margin-top: 1rem;">Microphone runs for exactly 3 seconds. Zero voice is stored.</p>
+      </div>
+
+      <!-- 3-Second Audio Wave Sampling View -->
+      <div id="checkpointSamplingView" class="glass-card" style="display: none; text-align: center; padding: 2.5rem 1.5rem;">
+        <span class="badge-status badge-present">Acoustic Sampling Active</span>
+        
+        <div class="audio-pulse-ring">
+          <span id="samplingCountdown" class="timer-val">3</span>
+          <span style="font-size: 0.75rem; color: var(--text-subtle); margin-top: 0.2rem;">Seconds</span>
+        </div>
+
+        <h3 style="font-size: 1.2rem; margin-bottom: 0.4rem;">Analyzing Room Harmonics...</h3>
+        <p class="text-muted" style="font-size: 0.85rem;">Matching frequency peaks against host baseline...</p>
+      </div>
+
+      <!-- Result View -->
+      <div id="checkpointResultView" style="display: none;">
+        <div id="resultCardContent" class="result-card">
+          <!-- Dynamic Content -->
+        </div>
+        <!-- Retry Action Button Container -->
+        <div id="retryActionContainer" style="display: none; margin-top: 1.2rem;">
+          <button id="retrySamplingBtn" class="btn btn-primary" style="width: 100%; padding: 0.85rem; font-size: 0.95rem; font-weight: 700;">
+            🔄 Retry Sampling (Window Open)
+          </button>
+          <button id="dismissResultBtn" class="btn btn-outline" style="width: 100%; margin-top: 0.6rem; padding: 0.5rem; font-size: 0.8rem;">
+            Return to Standby ➔
+          </button>
+        </div>
+      </div>
+
+    </div>
+
+  </div>
+
+  <script src="js/dsp.js"></script>
+  <script src="js/student.js"></script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "name": "EduFlow Student Attendance",
+  "short_name": "EduFlow",
+  "description": "Autonomous acoustic attendance tracking for students",
+  "start_url": "/student.html",
+  "display": "standalone",
+  "background_color": "#faf7f2",
+  "theme_color": "#faf7f2",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/docs/assets/eduflow_ui_mockup.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
+    }
+  ]
+}

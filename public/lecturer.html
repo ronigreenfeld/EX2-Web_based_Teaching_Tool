@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EduFlow - Lecturer Dashboard</title>
+  <link rel="stylesheet" href="css/style.css">
+  <!-- SheetJS for client-side Excel import & export -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- QRCode.js -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <!-- Socket.io -->
+  <script src="/socket.io/socket.io.js"></script>
+</head>
+<body>
+
+  <!-- Navigation Bar -->
+  <header class="navbar">
+    <div style="display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;">
+      <a href="/" class="logo">
+        <span>⚡ EduFlow</span>
+      </a>
+
+      <!-- 1. Course Selection Dropdown -->
+      <select id="courseSelectDropdown" class="course-select" title="Select Teaching Course">
+        <option value="CS101" selected>📚 CS101 - Intro to Computer Science</option>
+        <option value="MATH201">📚 MATH201 - Linear Algebra</option>
+        <option value="EE302">📚 EE302 - Digital Signal Processing</option>
+        <option value="custom">📁 Upload Custom Roster File...</option>
+      </select>
+
+      <!-- 2. Lesson / History Dropdown (Point 1) -->
+      <select id="lessonSelectDropdown" class="course-select" title="Select Lesson Date or History" style="max-width: 280px;">
+        <option value="cs101_l4" selected>🗓️ Lesson 4 (Today 09/11 • 10:00 - Live)</option>
+        <option value="cs101_l3">📜 Lesson 3 (02/11/2026 • Past)</option>
+        <option value="cs101_l2">📜 Lesson 2 (26/10/2026 • Past)</option>
+        <option value="cs101_l1">📜 Lesson 1 (19/10/2026 • Past)</option>
+      </select>
+
+      <!-- Hidden File Input for Custom Class Roster Upload -->
+      <input type="file" id="customRosterFileInput" accept=".xlsx, .xls, .csv" style="display: none;">
+      <button id="uploadExcelBtn" class="btn btn-outline" style="padding: 0.45rem 0.75rem; font-size: 0.8rem;" title="Upload custom student list from spreadsheet">
+        📤 Upload Excel
+      </button>
+    </div>
+
+    <div class="navbar-links">
+      <span id="activeCheckpointBadge" class="badge-status badge-pending">STANDBY MODE</span>
+      <a href="/demo.html" class="nav-link" target="_blank">Split Demo View ↗</a>
+      <a href="/student.html" class="nav-link" target="_blank">Student View ↗</a>
+    </div>
+  </header>
+
+  <!-- Main Container -->
+  <main style="padding: 1.5rem 2rem; max-width: 1350px; margin: 0 auto; width: 100%;">
+    
+    <!-- Top Row: Course Title & Date Info & Primary Controls -->
+    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 1rem;">
+      <div>
+        <div style="display: flex; align-items: center; gap: 0.75rem;">
+          <h1 id="sessionCourseTitle" style="font-size: 1.6rem; margin: 0;">
+            CS101 - Intro to Computer Science
+          </h1>
+          <span id="lessonTagBadge" class="badge-status badge-present" style="font-size: 0.75rem;">Lesson 4 • Live</span>
+        </div>
+        
+        <!-- Point 1: Prominent Lesson Date & Time & Location Display -->
+        <p id="sessionSubtitle" class="text-muted" style="font-size: 0.9rem; margin-top: 0.3rem;">
+          🗓️ <strong id="displayLessonDate">Monday, 09/11/2026</strong> • ⏰ <span id="displayLessonTime">10:00 - 12:00</span> • 📍 <span id="displayLessonRoom">Auditorium 101</span> • <span id="displayLecturerName">Prof. Alex R.</span>
+        </p>
+      </div>
+
+      <!-- Action Buttons Row -->
+      <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+        <!-- Checkpoint Trigger Button -->
+        <button id="triggerCheckpointBtn" class="btn btn-primary btn-large">
+          ⏱️ Trigger Attendance Check (45s)
+        </button>
+
+        <!-- Stop Checkpoint Midway Button (Point 1 & 4) -->
+        <button id="stopCheckpointBtn" class="btn btn-danger btn-large" style="display: none;">
+          🛑 Stop Checkpoint Now
+        </button>
+
+        <!-- Finalize / End Lesson Button (Point 4) -->
+        <button id="finalizeLessonBtn" class="btn btn-outline" style="border-color: var(--accent-emerald); color: var(--accent-emerald);" title="End lesson. If no checkpoints were run, all students default to Present!">
+          🏁 End Lesson
+        </button>
+
+        <!-- Session Settings Button -->
+        <button id="toggleSettingsBtn" class="btn btn-outline">
+          ⚙️ Settings
+        </button>
+
+        <!-- Export Dropdown / Buttons -->
+        <div style="display: flex; gap: 0.35rem;">
+          <button id="exportSpreadsheetBtn" class="btn btn-outline" title="Export this single lesson to Excel">
+            📥 Export Lesson XLSX
+          </button>
+          <button id="exportMasterMatrixBtn" class="btn btn-outline" title="Export full semester course matrix across all lessons">
+            📊 Course Matrix XLSX
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Quick Attendance Statistics Ribbon -->
+    <div class="stats-ribbon">
+      <div class="stat-card">
+        <span id="statEnrolled" class="stat-value text-cyan">12</span>
+        <span class="stat-label">Enrolled Students (רשומים)</span>
+      </div>
+      <div class="stat-card">
+        <span id="statPresent" class="stat-value text-emerald">0</span>
+        <span class="stat-label">Present (נוכחים)</span>
+      </div>
+      <div class="stat-card">
+        <span id="statLate" class="stat-value" style="color: var(--accent-yellow);">0</span>
+        <span class="stat-label">Late (מאחרים)</span>
+      </div>
+      <div class="stat-card">
+        <span id="statAbsent" class="stat-value text-red">12</span>
+        <span class="stat-label">Absent (נעדרים)</span>
+      </div>
+      <div class="stat-card">
+        <span id="statRate" class="stat-value text-gradient">0%</span>
+        <span class="stat-label">Attendance Rate</span>
+      </div>
+    </div>
+
+    <!-- Archived Historical Lesson Alert Banner (Shown when viewing past lesson) -->
+    <div id="historicalLessonNotice" class="glass-card" style="display: none; margin-bottom: 1.5rem; background: var(--accent-amber-light); border-color: rgba(217, 119, 6, 0.3);">
+      <div style="display: flex; justify-content: space-between; align-items: center;">
+        <div>
+          <strong style="color: var(--accent-yellow); font-size: 0.95rem;">📜 Viewing Past Archived Lesson Record</strong>
+          <p class="text-subtle" style="font-size: 0.8rem; margin-top: 0.2rem;">
+            You are viewing historical attendance. You can update individual statuses below (retroactive override) or return to today's live session.
+          </p>
+        </div>
+        <button id="returnToLiveLessonBtn" class="btn btn-primary" style="font-size: 0.8rem; padding: 0.4rem 0.8rem;">
+          Return to Live Session ➔
+        </button>
+      </div>
+    </div>
+
+    <!-- Session Settings Panel (Collapsible) -->
+    <div id="sessionSettingsPanel" class="glass-card" style="display: none; margin-bottom: 1.5rem; border-color: rgba(2, 132, 199, 0.3); animation: slide-up 0.2s ease;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; border-bottom: 1px solid var(--border-color); padding-bottom: 0.5rem;">
+        <h3 style="font-size: 1.1rem; color: var(--accent-cyan);">⚙️ Lecture Session Configuration</h3>
+        <span class="text-subtle" style="font-size: 0.8rem;">Changes apply in real-time</span>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1.5rem;">
+        
+        <!-- 1. Sample Count & Quorum -->
+        <div>
+          <label class="form-label">Number of Attendance Samples</label>
+          <div style="display: flex; gap: 0.5rem; margin-top: 0.3rem;">
+            <button class="btn btn-primary sample-btn active" data-samples="1">1 (Default)</button>
+            <button class="btn btn-outline sample-btn" data-samples="2">2</button>
+            <button class="btn btn-outline sample-btn" data-samples="3">3</button>
+            <button class="btn btn-outline sample-btn" data-samples="4">4</button>
+            <button class="btn btn-outline sample-btn" data-samples="5">5</button>
+          </div>
+          <p id="quorumNoteDisplay" class="text-subtle" style="font-size: 0.75rem; margin-top: 0.5rem;">
+            Quorum: 1 successful check required for full attendance.
+          </p>
+        </div>
+
+        <!-- 2. Scheduling Mode -->
+        <div>
+          <label class="form-label">Checkpoints Scheduling Mode</label>
+          <div style="margin-top: 0.4rem;">
+            <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; margin-bottom: 0.4rem; cursor: pointer;">
+              <input type="radio" name="scheduleModeRadio" value="manual" checked>
+              <span>Manual Triggering (Click button when ready)</span>
+            </label>
+            <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; cursor: pointer;">
+              <input type="radio" name="scheduleModeRadio" value="auto_random">
+              <span>Pre-Scheduled Automated Checkpoints</span>
+            </label>
+          </div>
+          <div id="autoSchedulerOptions" style="display: none; margin-top: 0.5rem;">
+            <span class="text-subtle" style="font-size: 0.75rem;">Checkpoint Interval:</span>
+            <div style="display: flex; gap: 0.35rem; margin-top: 0.25rem;">
+              <button class="btn btn-outline interval-btn active" data-interval="30" style="padding: 0.2rem 0.5rem; font-size: 0.75rem;">30s (Demo)</button>
+              <button class="btn btn-outline interval-btn" data-interval="60" style="padding: 0.2rem 0.5rem; font-size: 0.75rem;">60s</button>
+              <button class="btn btn-outline interval-btn" data-interval="900" style="padding: 0.2rem 0.5rem; font-size: 0.75rem;">15m</button>
+              <button class="btn btn-outline interval-btn" data-interval="1800" style="padding: 0.2rem 0.5rem; font-size: 0.75rem;">30m</button>
+            </div>
+          </div>
+          <div id="autoSchedulerTimerBox" style="display: none; margin-top: 0.6rem; background: var(--accent-cyan-light); border: 1px solid rgba(2, 132, 199, 0.25); padding: 0.5rem 0.8rem; border-radius: 6px; font-size: 0.8rem;">
+            ⏱️ Next Auto-Checkpoint in: <strong id="autoSchedulerCountdown" class="text-cyan">00:30</strong>
+            <div id="autoSchedulerProgressText" class="text-subtle" style="font-size: 0.7rem; margin-top: 0.2rem;">Scheduled Checkpoint 1 of 3</div>
+          </div>
+        </div>
+
+        <!-- 3. Hybrid / Zoom Attendance -->
+        <div>
+          <label class="form-label">Hybrid / Remote Attendance (Zoom)</label>
+          <label style="display: flex; align-items: center; gap: 0.6rem; font-size: 0.9rem; margin-top: 0.4rem; cursor: pointer;">
+            <input type="checkbox" id="allowHybridCheckbox" style="width: 18px; height: 18px; cursor: pointer;">
+            <span>Count Remote (Zoom) Attendance</span>
+          </label>
+          <div id="zoomPasscodeContainer" style="display: none; margin-top: 0.6rem;">
+            <span class="text-subtle" style="font-size: 0.75rem;">Zoom Passcode for Remote Students:</span>
+            <input type="text" id="zoomPasscodeInput" class="form-input" value="ZOOM101" style="padding: 0.4rem 0.6rem; font-size: 0.85rem; margin-top: 0.2rem;">
+          </div>
+          <p id="hybridStatusIndicator" class="text-subtle" style="font-size: 0.75rem; margin-top: 0.4rem;">
+            Status: Remote attendance is <strong class="text-red">DISABLED</strong>
+          </p>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Grid: PIN & Audio Visualizer & QR Code -->
+    <div style="display: grid; grid-template-columns: 280px 1fr 200px; gap: 1.5rem; margin-bottom: 2rem;">
+      
+      <!-- PIN Card -->
+      <div class="pin-display-box">
+        <span class="form-label text-muted">Attendance PIN</span>
+        <div id="displayPin" class="pin-code">----</div>
+        <p class="text-subtle" style="font-size: 0.8rem;">Project on classroom screen for students</p>
+      </div>
+
+      <!-- Live Audio Spectrum Monitor -->
+      <div class="glass-card" style="display: flex; flex-direction: column; justify-content: space-between;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
+          <span class="form-label" style="margin: 0;">Live Audio Feed & 45s Rolling Buffer</span>
+          <span id="hostMicStatusBadge" class="badge-status badge-pending" style="font-size: 0.7rem;">🔒 Mic Off (Auto-activates during checks)</span>
+        </div>
+        <canvas id="hostSpectrumCanvas" class="spectrum-canvas" width="600" height="90"></canvas>
+        <div style="display: flex; justify-content: space-between; margin-top: 0.5rem; font-size: 0.75rem;" class="text-subtle">
+          <span>0 Hz (Sub-bass)</span>
+          <span>120 Hz (Acoustic Anchor)</span>
+          <span>1 kHz</span>
+          <span>5 kHz (High Harmonics)</span>
+        </div>
+      </div>
+
+      <!-- QR Code Join Box -->
+      <div class="glass-card" style="display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 1rem;">
+        <div id="qrCodeContainer" style="background: #fff; padding: 6px; border-radius: 8px; margin-bottom: 0.5rem;"></div>
+        <span class="text-subtle" style="font-size: 0.75rem;">Scan to Join Session</span>
+      </div>
+
+    </div>
+
+    <!-- Live Roster Table Card -->
+    <div class="glass-card">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.2rem; flex-wrap: wrap; gap: 1rem;">
+        <div>
+          <h2 style="font-size: 1.25rem;">
+            Course Roster (<span id="rosterCount" class="text-cyan">12</span> Students)
+          </h2>
+          <p class="text-muted" style="font-size: 0.85rem;">
+            All students start as Absent by default until verified or marked by lecturer
+          </p>
+        </div>
+
+        <!-- Point 3: Bulk Actions & Filter Tabs & Search -->
+        <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+          
+          <!-- Bulk Action Buttons -->
+          <div style="display: flex; gap: 0.35rem;">
+            <button id="bulkMarkAllPresentBtn" class="btn btn-outline" style="padding: 0.35rem 0.65rem; font-size: 0.75rem; color: var(--accent-emerald); border-color: rgba(21, 128, 61, 0.3);" title="Mark all enrolled students as Present">
+              👥 Mark All Present
+            </button>
+            <button id="bulkMarkUnverifiedAbsentBtn" class="btn btn-outline" style="padding: 0.35rem 0.65rem; font-size: 0.75rem; color: var(--accent-red); border-color: rgba(220, 38, 38, 0.3);" title="Mark unverified as Absent">
+              ❌ Mark Unverified Absent
+            </button>
+            <button id="bulkResetBtn" class="btn btn-outline" style="padding: 0.35rem 0.65rem; font-size: 0.75rem;" title="Reset all to default Absent">
+              🔄 Reset
+            </button>
+          </div>
+
+          <!-- Filter Tabs -->
+          <div class="filter-tabs">
+            <button class="filter-tab active" data-filter="all">All (<span id="filterAllCount">12</span>)</button>
+            <button class="filter-tab" data-filter="present">Present (<span id="filterPresentCount">0</span>)</button>
+            <button class="filter-tab" data-filter="late">Late (<span id="filterLateCount">0</span>)</button>
+            <button class="filter-tab" data-filter="absent">Absent (<span id="filterAbsentCount">12</span>)</button>
+          </div>
+
+          <!-- Search -->
+          <input type="text" id="rosterSearchInput" class="form-input" placeholder="🔍 Search student..." style="width: 160px; padding: 0.35rem 0.7rem; font-size: 0.85rem;">
+        </div>
+      </div>
+
+      <div class="table-container">
+        <table class="roster-table">
+          <thead>
+            <tr>
+              <th>Student Name</th>
+              <th>Student ID</th>
+              <th>Attendance Status</th>
+              <th>Confidence</th>
+              <th>Quorum Progress</th>
+              <th>Mode / Reason</th>
+              <th>Granular Actions</th>
+            </tr>
+          </thead>
+          <tbody id="rosterTableBody">
+            <!-- Dynamic Rows -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </main>
+
+  <script src="js/dsp.js"></script>
+  <script src="js/lecturer.js"></script>
+</body>
+</html>
