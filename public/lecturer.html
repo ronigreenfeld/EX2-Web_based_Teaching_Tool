@@ -232,10 +232,14 @@
         </div>
         <canvas id="hostSpectrumCanvas" class="spectrum-canvas" width="600" height="90"></canvas>
         <div style="display: flex; justify-content: space-between; margin-top: 0.5rem; font-size: 0.75rem;" class="text-subtle">
-          <span>0 Hz (Sub-bass)</span>
-          <span>120 Hz (Acoustic Anchor)</span>
-          <span>1 kHz</span>
-          <span>5 kHz (High Harmonics)</span>
+          <span>0 Hz</span>
+          <span style="color: var(--accent-emerald); font-weight: 700;">★ 150 Hz – 2 kHz (Classroom Sweet Spot)</span>
+          <span>3 kHz</span>
+          <span>5 kHz+</span>
+        </div>
+        <div id="lecturerDiagnosticsBadge" style="margin-top: 0.5rem; padding: 0.35rem 0.6rem; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 0.72rem; color: var(--text-muted); display: flex; justify-content: space-between; font-family: var(--font-mono);">
+          <span>Host Mic SR: <strong id="hostDiagSampleRate" class="text-cyan">--</strong></span>
+          <span>Classroom Peaks: <strong id="hostDiagPeaks" class="text-emerald">--</strong></span>
         </div>
       </div>
 

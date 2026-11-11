@@ -174,6 +174,11 @@
         <div id="zoomVerificationStatus" style="font-size: 0.8rem; margin-top: 0.5rem; display: none;"></div>
       </div>
 
+      <!-- Debug Mode Instant Sample Button (Easy multi-sampling) -->
+      <button id="debugInstantSampleBtn" type="button" class="btn btn-primary" style="width: 100%; margin-top: 1rem; margin-bottom: 0.5rem; background: var(--accent-emerald); font-weight: 700; padding: 0.85rem;">
+        🎙️ Sample Acoustics Now (Debug Mode)
+      </button>
+
       <!-- Leave / Return to Home Screen Button (Requirement 3) -->
       <button id="leaveSessionBtn" type="button" class="btn btn-outline" style="width: 100%; margin-top: 0.5rem; border-color: rgba(220, 38, 38, 0.3); color: var(--accent-red); font-size: 0.85rem; padding: 0.65rem;">
         🚪 Leave Lecture / Return to Home Screen
@@ -186,6 +191,10 @@
           <input type="checkbox" id="simulateHallwayToggle">
           <span>Simulate being outside in hallway (Force Mismatch)</span>
         </label>
+        <div id="studentDiagnosticsBadge" style="margin-top: 0.8rem; padding: 0.4rem 0.6rem; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 0.72rem; color: var(--text-muted); font-family: var(--font-mono);">
+          <div>Device Audio SR: <strong id="studentDiagSR" class="text-cyan">--</strong></div>
+          <div style="margin-top: 0.2rem;">Last Match: <strong id="studentDiagScore" class="text-emerald">No sample yet</strong></div>
+        </div>
       </div>
     </div>
 

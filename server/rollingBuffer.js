@@ -49,13 +49,20 @@ class RollingBufferManager {
     // Find all host slices overlapping [startMs, stopMs]
     const matching = this.slices.filter(s => {
       const sStart = s.timestamp;
-      const sStop = s.timestamp + 1000;
+      const sStop = s.timestamp + (s.durationMs || 500);
       return (sStart <= stopMs && sStop >= startMs);
     });
 
     if (matching.length === 0) {
       // Fallback: return the closest slice in time
-      return this.slices[this.slices.length - 1];
+      const fallback = this.slices[this.slices.length - 1];
+      return {
+        timestampStart: startMs,
+        timestampStop: stopMs,
+        normalizedSpectrum: fallback.spectrum,
+        dominantPeaks: fallback.peaks || [],
+        sampleRate: fallback.sampleRate || 48000
+      };
     }
 
     // Average the spectrum of matching slices
@@ -83,7 +90,8 @@ class RollingBufferManager {
       timestampStart: startMs,
       timestampStop: stopMs,
       normalizedSpectrum: averagedSpectrum,
-      dominantPeaks: uniquePeaks.length > 0 ? uniquePeaks : (matching[0].peaks || [])
+      dominantPeaks: uniquePeaks.length > 0 ? uniquePeaks : (matching[0].peaks || []),
+      sampleRate: matching[0].sampleRate || 48000
     };
   }
 }

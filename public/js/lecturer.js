@@ -776,15 +776,28 @@ async function triggerCheckpoint() {
   if (hostStreamInterval) clearInterval(hostStreamInterval);
   hostStreamInterval = setInterval(() => {
     const slice = dspClient.getCurrentSlice();
+    const sr = slice.sampleRate || (dspClient.audioCtx ? dspClient.audioCtx.sampleRate : 48000);
     socket.emit('host_audio_slice', {
       pin: currentPin,
       slice: {
         timestamp: Date.now(),
         spectrum: slice.spectrum,
-        peaks: slice.peaks
+        peaks: slice.peaks,
+        sampleRate: sr,
+        durationMs: 300
       }
     });
-  }, 1000);
+
+    // Update real-time diagnostics display
+    const diagPeaksEl = document.getElementById('hostDiagPeaks');
+    if (diagPeaksEl && slice.peaks && slice.peaks.length > 0) {
+      diagPeaksEl.textContent = slice.peaks.slice(0, 4).map(p => p + 'Hz').join(', ');
+    }
+    const diagSREl = document.getElementById('hostDiagSampleRate');
+    if (diagSREl) {
+      diagSREl.textContent = (sr / 1000).toFixed(1) + ' kHz';
+    }
+  }, 300);
 
   let remaining = 45;
   if (checkpointCountdownTimer) clearInterval(checkpointCountdownTimer);

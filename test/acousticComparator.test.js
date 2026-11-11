@@ -68,3 +68,47 @@ test('AcousticComparator - Hardware variance within frequency tolerance passes',
   assert.strictEqual(result.isVerified, true);
   assert.strictEqual(result.peakOverlapRatio, 1.0); // All 5 match within 25Hz tolerance
 });
+
+test('AcousticComparator - Cross-device Sample Rate alignment (48kHz Host vs 44.1kHz Mobile)', () => {
+  const comparator = new AcousticComparator({ cosineThreshold: 0.60, confidenceThreshold: 60, freqToleranceHz: 120 });
+
+  // Generate 256-bin spectrum for Host (48kHz, bin = 93.75 Hz)
+  const hostBins = 256;
+  const hostSpectrum = new Array(hostBins).fill(0.02);
+  // Shared room peak at ~500Hz (Host bin index ~5: 5 * 93.75 = 468.75 Hz)
+  hostSpectrum[5] = 0.85;
+  // Shared room peak at ~1000Hz (Host bin index ~11: 11 * 93.75 = 1031.25 Hz)
+  hostSpectrum[11] = 0.75;
+  // Shared room peak at ~1500Hz (Host bin index ~16: 16 * 93.75 = 1500 Hz)
+  hostSpectrum[16] = 0.65;
+
+  // Generate 256-bin spectrum for Student (44.1kHz, bin = 86.13 Hz)
+  const studentBins = 256;
+  const studentSpectrum = new Array(studentBins).fill(0.02);
+  // Shared room peak at ~500Hz (Student bin index ~6: 6 * 86.13 = 516.8 Hz)
+  studentSpectrum[6] = 0.82;
+  // Shared room peak at ~1000Hz (Student bin index ~12: 12 * 86.13 = 1033.6 Hz)
+  studentSpectrum[12] = 0.72;
+  // Shared room peak at ~1500Hz (Student bin index ~17: 17 * 86.13 = 1464.2 Hz)
+  studentSpectrum[17] = 0.62;
+
+  const hostSlice = {
+    normalizedSpectrum: hostSpectrum,
+    dominantPeaks: [469, 1031, 1500],
+    sampleRate: 48000
+  };
+
+  const studentSlice = {
+    normalizedSpectrum: studentSpectrum,
+    dominantPeaks: [517, 1034, 1464],
+    sampleRate: 44100
+  };
+
+  const result = comparator.compare(studentSlice, hostSlice);
+
+  assert.strictEqual(result.isVerified, true, 'Should verify despite different hardware sample rates');
+  assert.ok(result.cosineSimilarity >= 0.75, `Cosine similarity was ${result.cosineSimilarity}, expected >= 0.75`);
+  assert.ok(result.peakOverlapRatio >= 0.99, 'Peaks within 120Hz tolerance should match 100%');
+  assert.ok(result.confidenceScore >= 75, `Confidence was ${result.confidenceScore}, expected >= 75`);
+});
+

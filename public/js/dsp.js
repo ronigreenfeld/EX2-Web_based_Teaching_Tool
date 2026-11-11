@@ -45,7 +45,7 @@ class AudioDSPClient {
       const source = this.audioCtx.createMediaStreamSource(this.stream);
       this.analyser = this.audioCtx.createAnalyser();
       this.analyser.fftSize = this.fftSize;
-      this.analyser.smoothingTimeConstant = 0.3;
+      this.analyser.smoothingTimeConstant = 0.8; // 0.8 exponential smoothing for stable classroom ambient integration
       source.connect(this.analyser);
       this.isMicActive = true;
       return true;
@@ -57,27 +57,12 @@ class AudioDSPClient {
   }
 
   /**
-   * Starts subtle Acoustic Anchor hum on lecturer host during active checkpoint.
-   * Generates a 120Hz harmonic hum at very low volume (0.015).
+   * Starts subtle Acoustic Anchor if explicitly requested.
+   * In 100% passive classroom mode, speaker output is kept muted to rely on natural room acoustics.
    */
   startAcousticAnchor(frequency = 120) {
-    try {
-      this.initContext();
-      if (this.oscillator) this.stopAcousticAnchor();
-
-      this.oscillator = this.audioCtx.createOscillator();
-      const gainNode = this.audioCtx.createGain();
-      
-      this.oscillator.type = 'sine';
-      this.oscillator.frequency.setValueAtTime(frequency, this.audioCtx.currentTime);
-      gainNode.gain.setValueAtTime(0.015, this.audioCtx.currentTime); // Subtle background hum
-
-      this.oscillator.connect(gainNode);
-      gainNode.connect(this.audioCtx.destination);
-      this.oscillator.start();
-    } catch (e) {
-      console.warn('Could not start acoustic anchor:', e);
-    }
+    // Passive ambient operation: Keep speakers silent to rely purely on room acoustic fingerprint
+    return;
   }
 
   stopAcousticAnchor() {
@@ -85,7 +70,7 @@ class AudioDSPClient {
       try {
         this.oscillator.stop();
         this.oscillator.disconnect();
-      } catch (e) {}
+      } catch (e) { }
       this.oscillator = null;
     }
   }
@@ -113,7 +98,8 @@ class AudioDSPClient {
     const peaks = this.extractTopPeaks(normalized, 5);
     return {
       spectrum: normalized,
-      peaks
+      peaks,
+      sampleRate: this.audioCtx ? this.audioCtx.sampleRate : 44100
     };
   }
 
@@ -161,7 +147,8 @@ class AudioDSPClient {
             timestampStart,
             timestampStop,
             dominantPeaks: peaks,
-            normalizedSpectrum: averaged
+            normalizedSpectrum: averaged,
+            sampleRate: this.audioCtx ? this.audioCtx.sampleRate : 44100
           });
         }
       }, intervalMs);
@@ -178,21 +165,29 @@ class AudioDSPClient {
     const peaks = [];
     for (let i = 2; i < spectrum.length - 2; i++) {
       // Local maximum check
-      if (spectrum[i] > spectrum[i - 1] && spectrum[i] > spectrum[i + 1] && spectrum[i] > 0.05) {
+      if (spectrum[i] > spectrum[i - 1] && spectrum[i] > spectrum[i + 1] && spectrum[i] > 0.04) {
+        const freqHz = Math.round(i * binWidthHz);
+        // Prioritize the classroom Sweet Spot (150Hz - 2000Hz)
+        let weight = 1.0;
+        if (freqHz >= 150 && freqHz <= 2000) {
+          weight = 1.6; // High priority for natural room resonance and HVAC hum
+        } else if (freqHz < 150 || freqHz > 2500) {
+          weight = 0.4;
+        }
         peaks.push({
-          freqHz: Math.round(i * binWidthHz),
-          energy: spectrum[i]
+          freqHz,
+          energy: spectrum[i] * weight
         });
       }
     }
 
-    // Sort by energy descending and pick top K
+    // Sort by weighted energy descending and pick top K
     peaks.sort((a, b) => b.energy - a.energy);
     const topPeaks = peaks.slice(0, topK).map(p => p.freqHz);
 
     // Fallback if room was quiet
     while (topPeaks.length < topK) {
-      topPeaks.push(100 + (topPeaks.length * 120));
+      topPeaks.push(180 + (topPeaks.length * 150));
     }
     return topPeaks;
   }
@@ -203,7 +198,7 @@ class AudioDSPClient {
   terminateTracks() {
     if (this.stream) {
       this.stream.getTracks().forEach(track => {
-        try { track.stop(); } catch (e) {}
+        try { track.stop(); } catch (e) { }
       });
       this.stream = null;
     }

@@ -398,6 +398,21 @@ function setupEventListeners() {
     retryBtn.addEventListener('click', () => {
       if (autoDismissTimeout) clearTimeout(autoDismissTimeout);
       document.getElementById('checkpointResultView').style.display = 'none';
+      if (!activeCheckpoint) {
+        activeCheckpoint = { checkpointIndex: 1, serverTime: Date.now() };
+      }
+      startAcousticVerification();
+    });
+  }
+
+  const debugSampleBtn = document.getElementById('debugInstantSampleBtn');
+  if (debugSampleBtn) {
+    debugSampleBtn.addEventListener('click', () => {
+      document.getElementById('studentStandbyScreen').style.display = 'none';
+      document.getElementById('studentCheckpointScreen').style.display = 'block';
+      if (!activeCheckpoint) {
+        activeCheckpoint = { checkpointIndex: 1, serverTime: Date.now() };
+      }
       startAcousticVerification();
     });
   }
@@ -689,6 +704,7 @@ async function startAcousticVerification() {
       serverTimeOffset,
       dominantPeaks: sampleResult.dominantPeaks,
       normalizedSpectrum: sampleResult.normalizedSpectrum,
+      sampleRate: sampleResult.sampleRate || (dspClient.audioCtx ? dspClient.audioCtx.sampleRate : 44100),
       isSimulatedHallway
     };
 
@@ -721,6 +737,24 @@ function showVerificationResult(result) {
     autoDismissTimeout = null;
   }
 
+  const diagSR = document.getElementById('studentDiagSR');
+  if (diagSR && dspClient && dspClient.audioCtx) {
+    diagSR.textContent = (dspClient.audioCtx.sampleRate / 1000).toFixed(1) + ' kHz';
+  }
+  const diagScore = document.getElementById('studentDiagScore');
+  if (diagScore) {
+    diagScore.textContent = `${result.confidenceScore}% (${result.status})`;
+    diagScore.className = result.isVerified ? 'text-emerald' : 'text-red';
+  }
+
+  const diagSnippet = `
+    <div style="margin-top: 0.8rem; padding: 0.5rem; background: rgba(0,0,0,0.2); border-radius: 6px; font-size: 0.72rem; font-family: var(--font-mono); text-align: left; color: var(--text-subtle);">
+      <div>🔬 <strong>Classroom Acoustic Diagnostics:</strong></div>
+      <div>Score: Cosine ${(result.cosineSimilarity !== undefined ? (result.cosineSimilarity * 100).toFixed(1) : 0)}% | Overlap ${(result.peakOverlapRatio !== undefined ? (result.peakOverlapRatio * 100).toFixed(0) : 0)}%</div>
+      <div>Sample Rate: Student ${(result.studentSampleRate || 44100) / 1000}kHz / Host ${(result.hostSampleRate || 48000) / 1000}kHz</div>
+    </div>
+  `;
+
   if (result.isVerified) {
     card.className = 'result-card success';
     card.innerHTML = `
@@ -728,11 +762,13 @@ function showVerificationResult(result) {
       <h2 class="text-emerald" style="font-size: 1.5rem; margin-bottom: 0.3rem;">Verified in Classroom</h2>
       <p style="font-size: 1.1rem; font-weight: 700; color: var(--text-main);">${result.confidenceScore}% Confidence Score</p>
       <p class="text-muted" style="font-size: 0.85rem; margin-top: 0.5rem;">Room acoustic harmonics verified against lecturer host.</p>
+      ${diagSnippet}
     `;
-    if (retryContainer) retryContainer.style.display = 'none';
-    autoDismissTimeout = setTimeout(() => {
-      returnToStandby();
-    }, 3500);
+    // Debug Mode: Keep retry button visible on success to allow repeated testing
+    if (retryContainer) {
+      retryContainer.style.display = 'block';
+      if (retryBtn) retryBtn.textContent = '🔄 Sample Again (Debug Mode)';
+    }
   } else {
     card.className = 'result-card danger';
     card.innerHTML = `
@@ -740,22 +776,11 @@ function showVerificationResult(result) {
       <h2 class="text-red" style="font-size: 1.5rem; margin-bottom: 0.3rem;">Acoustic Mismatch</h2>
       <p style="font-size: 1.1rem; font-weight: 700; color: var(--text-main);">${result.confidenceScore}% Match (Rejected)</p>
       <p class="text-muted" style="font-size: 0.85rem; margin-top: 0.5rem;">${result.reason || 'Room acoustic spectrum does not match classroom.'}</p>
+      ${diagSnippet}
     `;
-
-    // Calculate remaining seconds in checkpoint window (Point 4: Allow retry during window)
-    const elapsedSec = (Date.now() + serverTimeOffset - (activeCheckpoint ? activeCheckpoint.serverTime : Date.now())) / 1000;
-    const remainingSec = Math.max(0, Math.round(45 - elapsedSec));
-
-    if (retryContainer && remainingSec > 5) {
+    if (retryContainer) {
       retryContainer.style.display = 'block';
-      if (retryBtn) {
-        retryBtn.textContent = `🔄 Retry Sampling (${remainingSec}s remaining)`;
-      }
-    } else {
-      if (retryContainer) retryContainer.style.display = 'none';
-      autoDismissTimeout = setTimeout(() => {
-        returnToStandby();
-      }, 4000);
+      if (retryBtn) retryBtn.textContent = '🔄 Sample Again (Debug Mode)';
     }
   }
 }

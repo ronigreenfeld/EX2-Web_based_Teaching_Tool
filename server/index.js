@@ -283,6 +283,7 @@ app.post('/api/attendance/verify', (req, res) => {
     serverTimeOffset = 0,
     dominantPeaks = [],
     normalizedSpectrum = [],
+    sampleRate = 44100,
     isSimulatedHallway = false
   } = req.body;
 
@@ -314,7 +315,7 @@ app.post('/api/attendance/verify', (req, res) => {
   const normalizedStop = (timestampStop || Date.now()) + serverTimeOffset;
   const hostSlice = buffer.extractMatchingSlice(normalizedStart, normalizedStop);
 
-  const studentSlice = { dominantPeaks, normalizedSpectrum };
+  const studentSlice = { dominantPeaks, normalizedSpectrum, sampleRate };
   const comparison = comparator.compare(studentSlice, hostSlice);
 
   const updatedStudent = coordinator.recordVerification(pin, {
