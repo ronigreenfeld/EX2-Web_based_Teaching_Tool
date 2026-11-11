@@ -26,7 +26,8 @@
 * **TC-AC-01 (In-Room Match)**: Identical vectors $\rightarrow$ $\text{Sim} \ge 0.95$, $\text{POR} \ge 80\%$ $\rightarrow$ `isVerified = TRUE`.
 * **TC-AC-02 (Hallway Mismatch)**: Attenuated corridor audio vs. classroom $\rightarrow$ $\text{Sim} \le 0.40$ $\rightarrow$ `isVerified = FALSE`.
 * **TC-AC-03 (WhatsApp Call Rejection)**: Audio forwarded over VoIP call (Opus compression + noise suppression) $\rightarrow$ $\text{Sim} \le 0.42$ $\rightarrow$ `isVerified = FALSE`.
-* **TC-AC-04 (Hardware Variance & Gain Invariance)**: Compares **Normalized Frequencies (Peak Locations)** rather than absolute sound amplitudes (gain). Budget Android mic vs. MacBook mic (peaks shifted by up to $\pm 5\text{Hz}$) $\rightarrow$ within $\pm 15\text{Hz}$ tolerance $\rightarrow$ `isVerified = TRUE`.
+* **TC-AC-04 (Hardware Variance & Gain Invariance)**: Compares **Normalized Frequencies (Peak Locations)** rather than absolute sound amplitudes (gain). Budget Android mic vs. MacBook mic $\rightarrow$ within $\pm 120\text{Hz}$ tolerance for multipath room reverberation $\rightarrow$ `isVerified = TRUE`.
+* **TC-AC-05 (Cross-Device Sample Rate Alignment)**: Host recording at 48,000Hz (Windows PC) vs. Student recording at 44,100Hz (Mobile device) with matching physical acoustic peaks $\rightarrow$ Physical frequency band resampling ($100\text{Hz}$–$3000\text{Hz}$) yields $\text{Sim} \ge 0.75$, $\text{POR} = 100\%$, $\text{Confidence} \ge 75\%$ $\rightarrow$ `isVerified = TRUE`.
 
 ### `RollingBufferManagerTest`
 * **TC-RBM-01 (Capacity Limit)**: 60 sequential 1s slices ingested into 45s buffer $\rightarrow$ oldest 15 slices evicted (FIFO).

@@ -50,7 +50,8 @@ Develop and demonstrate an autonomous, web-based classroom attendance verificati
 | **OS Noise Filtering** | Explicitly disable browser processing: `{ echoCancellation: false, noiseSuppression: false, autoGainControl: false }`. |
 | **Dead-Silent Room (No AC/Voice)** | Host emits subtle **Acoustic Anchor** hum during checkpoint to guarantee shared spectral peaks. |
 | **Clock Drift Between Devices** | Initial handshake calculates `serverTimeOffset` (NTP sync) for sub-second buffer alignment. |
+| **Hardware Variance & Room Distance** | Resample spectra into standardized frequency bands (150Hz–2000Hz) to reconcile 48kHz/44.1kHz rates and ensure 30m room propagation. |
 | **Late Student Tap (Jitter) / Stale Push** | Host 45-second **Rolling Buffer** slices exact matching 3s interval; client drops pushes $>45\text{s}$ old. |
 | **iOS Push Restriction** | **PWA Gate** blocks entry until user performs "Add to Home Screen" (`display-mode: standalone`). |
 | **Offline Hall Blackout** | Verbal instructor prompt; foreground PWA execution + `IndexedDB` store-and-forward. |
-| **Microphone Gain Discrepancy** | Match relative frequency peaks (Peak Matching) rather than raw amplitudes. |
+| **Microphone Gain Discrepancy** | Match normalized relative frequency peaks and spectral shapes rather than raw sound amplitudes. |
