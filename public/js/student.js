@@ -18,6 +18,10 @@ let autoDismissTimeout = null;
 let dspClient = null;
 let serverTimeOffset = 0;
 let activeCheckpoint = null;
+let activePortalCourseId = null;
+let activePortalCourseData = null;
+let portalCachedQuestions = [];
+let portalAttendanceRecord = null;
 
 const STORAGE_KEY = 'eduflow_student_profile';
 
@@ -72,11 +76,13 @@ function showStudentLogin() {
   const hubScreen = document.getElementById('studentHubScreen');
   const standbyScreen = document.getElementById('studentStandbyScreen');
   const checkpointScreen = document.getElementById('studentCheckpointScreen');
+  const portalScreen = document.getElementById('studentCoursePortalScreen');
 
   if (loginScreen) loginScreen.style.display = 'block';
   if (hubScreen) hubScreen.style.display = 'none';
   if (standbyScreen) standbyScreen.style.display = 'none';
   if (checkpointScreen) checkpointScreen.style.display = 'none';
+  if (portalScreen) portalScreen.style.display = 'none';
 }
 
 function showStudentHub(identity) {
@@ -84,16 +90,22 @@ function showStudentHub(identity) {
   const hubScreen = document.getElementById('studentHubScreen');
   const standbyScreen = document.getElementById('studentStandbyScreen');
   const checkpointScreen = document.getElementById('studentCheckpointScreen');
+  const portalScreen = document.getElementById('studentCoursePortalScreen');
 
   if (loginScreen) loginScreen.style.display = 'none';
   if (hubScreen) hubScreen.style.display = 'block';
   if (standbyScreen) standbyScreen.style.display = 'none';
   if (checkpointScreen) checkpointScreen.style.display = 'none';
+  if (portalScreen) portalScreen.style.display = 'none';
 
   const nameText = document.getElementById('hubStudentName');
   const idText = document.getElementById('hubStudentId');
   if (nameText) nameText.textContent = identity.fullName || `Student ${identity.studentId}`;
   if (idText) idText.textContent = identity.studentId;
+
+  if (identity && identity.studentId) {
+    fetchStudentEnrolledCourses(identity.studentId);
+  }
 }
 
 function clearSavedIdentity() {
@@ -173,10 +185,16 @@ function renderStudentCourses(courses) {
       gap: 0.8rem;
       box-shadow: ${course.isLiveNow ? '0 2px 10px rgba(21, 128, 61, 0.12)' : 'none'};
       transition: all 0.2s ease;
+      cursor: pointer;
     `;
 
+    // Clicking anywhere on the course card opens the 24/7 Course Portal
+    card.addEventListener('click', () => {
+      openStudentCoursePortal(course.courseId, course);
+    });
+
     const left = document.createElement('div');
-    left.style.maxWidth = '68%';
+    left.style.maxWidth = '62%';
 
     const titleRow = document.createElement('div');
     titleRow.style.fontSize = '0.85rem';
@@ -193,7 +211,7 @@ function renderStudentCourses(courses) {
       `;
     } else {
       titleRow.innerHTML = `
-        <span style="color:var(--text-muted);">${course.courseId}</span>
+        <span style="color:var(--text-muted); font-weight:700;">${course.courseId}</span>
         <span class="text-subtle" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${course.courseName}</span>
       `;
     }
@@ -215,30 +233,42 @@ function renderStudentCourses(courses) {
     card.appendChild(left);
 
     const right = document.createElement('div');
+    right.style.display = 'flex';
+    right.style.alignItems = 'center';
+    right.style.gap = '0.35rem';
+    right.style.flexShrink = '0';
+
     if (course.isLiveNow && course.activePin) {
       const joinBtn = document.createElement('button');
       joinBtn.type = 'button';
       joinBtn.className = 'btn btn-primary';
-      joinBtn.style.padding = '0.45rem 0.75rem';
-      joinBtn.style.fontSize = '0.78rem';
+      joinBtn.style.padding = '0.38rem 0.6rem';
+      joinBtn.style.fontSize = '0.75rem';
       joinBtn.style.fontWeight = '700';
       joinBtn.style.whiteSpace = 'nowrap';
-      joinBtn.innerHTML = `Join (PIN ${course.activePin}) ➔`;
-      joinBtn.addEventListener('click', () => {
+      joinBtn.innerHTML = `⚡ Join (${course.activePin})`;
+      joinBtn.title = 'Join live attendance check';
+      joinBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
         joinLectureWithPin(course.activePin);
       });
       right.appendChild(joinBtn);
-    } else {
-      const badge = document.createElement('span');
-      badge.className = 'text-subtle';
-      badge.style.fontSize = '0.68rem';
-      badge.style.border = '1px solid var(--border-color)';
-      badge.style.padding = '0.2rem 0.45rem';
-      badge.style.borderRadius = '4px';
-      badge.style.whiteSpace = 'nowrap';
-      badge.textContent = 'No Live Session';
-      right.appendChild(badge);
     }
+
+    const portalBtn = document.createElement('button');
+    portalBtn.type = 'button';
+    portalBtn.className = course.isLiveNow ? 'btn btn-outline' : 'btn btn-primary';
+    portalBtn.style.padding = '0.38rem 0.6rem';
+    portalBtn.style.fontSize = '0.75rem';
+    portalBtn.style.fontWeight = '700';
+    portalBtn.style.whiteSpace = 'nowrap';
+    portalBtn.innerHTML = `📚 Forum & Attendance ➔`;
+    portalBtn.title = 'Open course forum and personal attendance history';
+    portalBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openStudentCoursePortal(course.courseId, course);
+    });
+    right.appendChild(portalBtn);
 
     card.appendChild(right);
     list.appendChild(card);
@@ -269,6 +299,28 @@ function initSocket() {
     } catch (e) {
       serverTimeOffset = 0;
     }
+
+    if (currentPin && socket && socket.connected) {
+      socket.emit('join_session', {
+        pin: currentPin,
+        role: 'student',
+        studentId: studentInfo ? studentInfo.studentId : null
+      });
+    }
+
+    if (activePortalCourseId && socket && socket.connected) {
+      socket.emit('join_course_forum', {
+        courseId: activePortalCourseId,
+        studentId: studentInfo ? studentInfo.studentId : (savedIdentity ? savedIdentity.studentId : null)
+      });
+    }
+
+    if (typeof updateOfflineBanner === 'function') updateOfflineBanner();
+    if (typeof syncOfflineForumQueue === 'function') syncOfflineForumQueue();
+  });
+
+  socket.on('disconnect', () => {
+    if (typeof updateOfflineBanner === 'function') updateOfflineBanner();
   });
 
   socket.on('checkpoint_active', (checkpointData) => {
@@ -300,9 +352,40 @@ function initSocket() {
       }
     }
   });
+
+  socket.on('qa_updated', (questions) => {
+    renderStudentQA(questions);
+    if (activePortalCourseId && Array.isArray(questions)) {
+      portalCachedQuestions = questions;
+      renderPortalQA(questions);
+    }
+  });
+
+  socket.on('course_qa_updated', (questions) => {
+    if (activePortalCourseId && Array.isArray(questions)) {
+      portalCachedQuestions = questions;
+      renderPortalQA(questions);
+    }
+  });
+
+  socket.on('poll_started', (poll) => {
+    onStudentPollStarted(poll);
+  });
+
+  socket.on('poll_updated', (poll) => {
+    onStudentPollUpdated(poll);
+  });
+
+  socket.on('poll_closed', (poll) => {
+    onStudentPollClosed(poll);
+  });
 }
 
 function setupEventListeners() {
+  setupStudentQAListeners();
+  setupStudentPollListeners();
+  setupStudentPaceListeners();
+  setupStudentCoursePortalListeners();
   // Step 1: Student Login Form
   const loginForm = document.getElementById('studentLoginForm');
   if (loginForm) {
@@ -548,9 +631,20 @@ async function joinLectureWithPin(pin) {
 
     socket.emit('join_session', { pin: currentPin, role: 'student', studentId: currentStudentId });
 
+    // Check if an active poll is currently open in this session
+    fetch(`/api/session/${currentPin}/poll?studentId=${currentStudentId}`)
+      .then(r => r.json())
+      .then(d => {
+        if (d.poll && d.poll.isActive) {
+          onStudentPollStarted(d.poll);
+        }
+      }).catch(() => {});
+
     // Switch to Standby Screen
     document.getElementById('studentHubScreen').style.display = 'none';
     document.getElementById('studentLoginScreen').style.display = 'none';
+    const portalScreen = document.getElementById('studentCoursePortalScreen');
+    if (portalScreen) portalScreen.style.display = 'none';
     document.getElementById('studentStandbyScreen').style.display = 'block';
     updateNotificationBannerState();
 
@@ -705,9 +799,9 @@ function onCheckpointTriggered(checkpointData) {
 function dispatchSystemNotification(checkpointData) {
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
 
-  const title = `EduFlow: בדיקת נוכחות פעילה! ⚡`;
+  const title = `EduFlow: Active Attendance Check! ⚡`;
   const options = {
-    body: `המרצה פתח בדיקת נוכחות (#${checkpointData.checkpointIndex}) - היכנס לדגימת נוכחות (45 שניות)!`,
+    body: `Lecturer started attendance check (#${checkpointData.checkpointIndex}) - Tap to verify presence (45s)!`,
     icon: '/docs/assets/eduflow_ui_mockup.jpg',
     badge: '/docs/assets/eduflow_ui_mockup.jpg',
     vibrate: [300, 150, 300, 150, 500],
@@ -783,10 +877,10 @@ function updateNotificationBannerState() {
   if (Notification.permission === 'granted') {
     banner.style.borderColor = 'rgba(21, 128, 61, 0.4)';
     banner.style.background = 'var(--accent-emerald-light)';
-    if (title) title.innerHTML = '🔔 התראות פוש פעילות ✓';
-    if (statusText) statusText.textContent = 'הטלפון ירטוט ויצלצל בכיס כשהמרצה בודק נוכחות';
+    if (title) title.innerHTML = '🔔 Push Notifications Active ✓';
+    if (statusText) statusText.textContent = 'Device will vibrate in pocket when lecturer checks attendance';
     if (btn) {
-      btn.textContent = 'פעיל ✓';
+      btn.textContent = 'Active ✓';
       btn.className = 'btn btn-outline';
       btn.style.borderColor = 'var(--accent-emerald)';
       btn.style.color = 'var(--accent-emerald)';
@@ -795,19 +889,19 @@ function updateNotificationBannerState() {
   } else if (Notification.permission === 'denied') {
     banner.style.borderColor = 'rgba(220, 38, 38, 0.4)';
     banner.style.background = 'rgba(220, 38, 38, 0.08)';
-    if (title) title.innerHTML = '🔕 התראות חסומות בדפדפן';
-    if (statusText) statusText.textContent = 'אפשר התראות בהגדרות הדפדפן כדי שהטלפון יתריע בכיס';
+    if (title) title.innerHTML = '🔕 Notifications Blocked in Browser';
+    if (statusText) statusText.textContent = 'Allow notifications in browser settings to receive pocket alerts';
     if (btn) {
-      btn.textContent = 'חסום 🔒';
+      btn.textContent = 'Blocked 🔒';
       btn.disabled = true;
     }
   } else {
     banner.style.borderColor = 'var(--accent-cyan)';
     banner.style.background = 'var(--bg-secondary)';
-    if (title) title.innerHTML = '🔔 הפעל התראות פוש (מומלץ)';
-    if (statusText) statusText.textContent = 'קבל רטט וצלצול במסך הנעילה כשהמרצה בודק נוכחות';
+    if (title) title.innerHTML = '🔔 Enable Push Notifications (Recommended)';
+    if (statusText) statusText.textContent = 'Get vibration and sound alert on lock screen when lecturer checks attendance';
     if (btn) {
-      btn.textContent = 'הפעל עכשיו';
+      btn.textContent = 'Enable Now';
       btn.className = 'btn btn-cyan';
       btn.disabled = false;
     }
@@ -950,4 +1044,1357 @@ function returnToStandby() {
   document.getElementById('studentCheckpointScreen').style.display = 'none';
   document.getElementById('studentStandbyScreen').style.display = 'block';
   activeCheckpoint = null;
+}
+
+/**
+ * Q&A Backchannel & Course Forum Module for Student PWA
+ * Full Offline Capabilities:
+ * - Local caching of questions and replies in localStorage
+ * - Offline queue for questions, replies, and likes
+ * - Optimistic UI updates while offline
+ * - Seamless automatic background synchronization upon reconnection
+ */
+let localCachedQuestions = [];
+
+function getOfflineQueue() {
+  try {
+    return JSON.parse(localStorage.getItem('eduflow_qa_offline_queue') || '[]');
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveOfflineQueue(queue) {
+  try {
+    localStorage.setItem('eduflow_qa_offline_queue', JSON.stringify(queue));
+  } catch (e) {}
+}
+
+function getCachedQuestions(pin) {
+  if (!pin) return [];
+  try {
+    return JSON.parse(localStorage.getItem(`eduflow_cached_forum_${pin}`) || '[]');
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveCachedQuestions(pin, questions) {
+  if (!pin || !questions) return;
+  try {
+    localStorage.setItem(`eduflow_cached_forum_${pin}`, JSON.stringify(questions));
+  } catch (e) {}
+}
+
+function updateOfflineBanner() {
+  const banner = document.getElementById('qaOfflineStatusBanner');
+  if (!banner) return;
+  const isOnline = navigator.onLine && socket && socket.connected;
+  banner.style.display = isOnline ? 'none' : 'block';
+}
+
+async function syncOfflineForumQueue() {
+  if (!currentPin) return;
+  const queue = getOfflineQueue();
+  if (queue.length === 0) return;
+
+  console.log(`[OfflineSync] Syncing ${queue.length} offline forum actions...`);
+  const remaining = [];
+
+  for (const item of queue) {
+    try {
+      if (item.type === 'post_question') {
+        if (socket && socket.connected) {
+          socket.emit('qa_submit_question', item.payload);
+        } else {
+          await fetch(`/api/session/${item.payload.pin}/qa`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(item.payload)
+          });
+        }
+      } else if (item.type === 'add_reply') {
+        if (socket && socket.connected) {
+          socket.emit('qa_add_reply', item.payload);
+        } else {
+          await fetch(`/api/session/${item.payload.pin}/qa/${item.payload.questionId}/reply`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(item.payload)
+          });
+        }
+      } else if (item.type === 'toggle_like') {
+        if (socket && socket.connected) {
+          socket.emit('qa_toggle_upvote', item.payload);
+        } else {
+          await fetch(`/api/session/${item.payload.pin}/qa/${item.payload.questionId}/upvote`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(item.payload)
+          });
+        }
+      }
+    } catch (err) {
+      console.warn('[OfflineSync] Failed to sync item, retrying later:', item, err);
+      remaining.push(item);
+    }
+  }
+
+  saveOfflineQueue(remaining);
+
+  // Re-fetch latest canonical Q&A state from server
+  fetch(`/api/session/${currentPin}/qa?studentId=${studentInfo ? studentInfo.studentId : ''}`)
+    .then(r => r.json())
+    .then(data => {
+      if (data && data.questions) {
+        renderStudentQA(data.questions);
+      }
+    })
+    .catch(() => {});
+}
+
+function setupStudentQAListeners() {
+  const tabAttendanceBtn = document.getElementById('studentTabAttendanceBtn');
+  const tabQABtn = document.getElementById('studentTabQABtn');
+  const attendanceContent = document.getElementById('studentAttendanceTabContent');
+  const qaContent = document.getElementById('studentQATabContent');
+
+  // Network state listeners
+  window.addEventListener('online', () => {
+    updateOfflineBanner();
+    syncOfflineForumQueue();
+  });
+  window.addEventListener('offline', updateOfflineBanner);
+
+  if (tabAttendanceBtn && tabQABtn && attendanceContent && qaContent) {
+    tabAttendanceBtn.addEventListener('click', () => {
+      tabAttendanceBtn.className = 'btn btn-primary';
+      tabAttendanceBtn.style.flex = '1';
+      tabQABtn.className = 'btn btn-outline';
+      tabQABtn.style.flex = '1';
+      attendanceContent.style.display = 'block';
+      qaContent.style.display = 'none';
+    });
+
+    tabQABtn.addEventListener('click', () => {
+      tabQABtn.className = 'btn btn-primary';
+      tabQABtn.style.flex = '1';
+      tabAttendanceBtn.className = 'btn btn-outline';
+      tabAttendanceBtn.style.flex = '1';
+      attendanceContent.style.display = 'none';
+      qaContent.style.display = 'block';
+      updateOfflineBanner();
+
+      // Load cached forum if offline
+      if (currentPin) {
+        const cached = getCachedQuestions(currentPin);
+        if (cached && cached.length > 0) {
+          renderStudentQA(cached);
+        }
+
+        if (navigator.onLine) {
+          fetch(`/api/session/${currentPin}/qa?studentId=${studentInfo ? studentInfo.studentId : ''}`)
+            .then(r => r.json())
+            .then(data => { if (data && data.questions) renderStudentQA(data.questions); })
+            .catch(() => {});
+        }
+      }
+    });
+  }
+
+  const qaSubmitBtn = document.getElementById('qaSubmitBtn');
+  const qaInput = document.getElementById('qaQuestionInput');
+  const qaAnonCheckbox = document.getElementById('qaAnonymousCheckbox');
+
+  if (qaSubmitBtn && qaInput) {
+    qaSubmitBtn.addEventListener('click', () => {
+      const text = qaInput.value.trim();
+      if (!text) {
+        qaInput.focus();
+        return;
+      }
+      if (!currentPin) {
+        alert('Not connected to an active lecture session.');
+        return;
+      }
+
+      const isAnonymous = qaAnonCheckbox ? qaAnonCheckbox.checked : false;
+      const payload = {
+        pin: currentPin,
+        studentId: studentInfo ? studentInfo.studentId : 'guest',
+        authorName: studentInfo ? studentInfo.fullName : 'Student',
+        text,
+        isAnonymous
+      };
+
+      const isOnline = navigator.onLine && socket && socket.connected;
+
+      if (!isOnline) {
+        // Enqueue offline action
+        const queue = getOfflineQueue();
+        const tempId = `temp_q_${Date.now()}`;
+        queue.push({
+          type: 'post_question',
+          payload,
+          tempId,
+          timestamp: Date.now()
+        });
+        saveOfflineQueue(queue);
+
+        // Optimistic UI insert
+        const optimisticQ = {
+          id: tempId,
+          pin: currentPin,
+          authorName: isAnonymous ? 'Anonymous' : payload.authorName,
+          isAnonymous,
+          text,
+          upvotes: 0,
+          voters: [],
+          replies: [],
+          isPinned: false,
+          isAnswered: false,
+          createdAt: Date.now(),
+          isOfflinePending: true
+        };
+        localCachedQuestions.unshift(optimisticQ);
+        saveCachedQuestions(currentPin, localCachedQuestions);
+        renderStudentQA(localCachedQuestions);
+      } else {
+        if (socket && socket.connected) {
+          socket.emit('qa_submit_question', payload);
+        } else {
+          fetch(`/api/session/${currentPin}/qa`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          }).catch(err => console.error(err));
+        }
+      }
+
+      qaInput.value = '';
+    });
+  }
+}
+
+function renderStudentQA(questions) {
+  localCachedQuestions = questions || [];
+  if (currentPin) {
+    saveCachedQuestions(currentPin, localCachedQuestions);
+  }
+
+  const container = document.getElementById('qaQuestionsList');
+  const badge = document.getElementById('studentQACountBadge');
+  const feedCount = document.getElementById('qaFeedCount');
+
+  if (!container) return;
+
+  const count = localCachedQuestions.length;
+  if (badge) badge.textContent = count;
+  if (feedCount) feedCount.textContent = count;
+
+  if (count === 0) {
+    container.innerHTML = `
+      <div class="text-muted" style="text-align: center; padding: 1.5rem; font-size: 0.85rem;">
+        No questions asked yet. Be the first to ask! 🚀
+      </div>
+    `;
+    return;
+  }
+
+  const myId = studentInfo ? String(studentInfo.studentId) : '';
+
+  container.innerHTML = localCachedQuestions.map(q => {
+    const hasVoted = q.hasUpvoted || (q.voters && q.voters.includes(myId));
+    const isPinned = q.isPinned;
+    const isAnswered = q.isAnswered;
+    const replies = q.replies || [];
+
+    return `
+      <div class="qa-item-card" style="background: var(--bg-secondary); border: 1px solid ${isPinned ? 'var(--accent-cyan)' : 'var(--border-color)'}; border-radius: 10px; padding: 0.9rem; position: relative;">
+        ${isPinned ? '<div style="font-size: 0.72rem; color: var(--accent-cyan); font-weight: 700; margin-bottom: 0.3rem;">📌 PINNED BY LECTURER</div>' : ''}
+        ${isAnswered ? '<div style="font-size: 0.72rem; color: var(--accent-emerald); font-weight: 700; margin-bottom: 0.3rem;">✓ ANSWERED IN CLASS</div>' : ''}
+        
+        <div style="font-size: 0.92rem; color: var(--text-main); font-weight: 600; line-height: 1.4; margin-bottom: 0.6rem;">
+          ${escapeHtml(q.text)}
+        </div>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.4rem;">
+          <div style="font-size: 0.75rem; color: var(--text-muted); display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap;">
+            <span>${q.isAnonymous ? '🔒 Anonymous' : '👤 ' + escapeHtml(q.authorName)}</span>
+            <span>•</span>
+            <span class="text-subtle">${timeAgo(q.createdAt)}</span>
+            ${q.isOfflinePending ? '<span class="badge" style="background: rgba(234, 179, 8, 0.2); color: var(--accent-yellow); font-size: 0.68rem; font-weight: 700;">⏳ Pending Sync (Offline)</span>' : ''}
+          </div>
+
+          <div style="display: flex; gap: 0.4rem; align-items: center;">
+            <button type="button" class="btn btn-outline qa-toggle-replies-btn" data-qid="${q.id}" style="padding: 0.25rem 0.55rem; font-size: 0.75rem; border-radius: 6px; cursor: pointer;">
+              💬 ${replies.length} replies ▾
+            </button>
+            <button class="qa-upvote-btn btn ${hasVoted ? 'btn-primary' : 'btn-outline'}" 
+                    data-qid="${q.id}" 
+                    title="${hasVoted ? 'Unlike this question' : 'Like this question'}"
+                    style="padding: 0.28rem 0.65rem; font-size: 0.82rem; font-weight: 700; border-radius: 8px; display: flex; align-items: center; gap: 0.35rem; cursor: pointer; transition: transform 0.15s ease;">
+              <span>👍</span>
+              <span>${q.upvotes}</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Collapsible Threaded Replies Container -->
+        <div id="qaRepliesThread_${q.id}" style="display: none; border-top: 1px solid var(--border-color); margin-top: 0.75rem; padding-top: 0.65rem;">
+          <!-- List of replies -->
+          <div class="qa-replies-list" style="display: flex; flex-direction: column; gap: 0.45rem; margin-bottom: 0.65rem;">
+            ${replies.length === 0 ? '<span class="text-subtle" style="font-size: 0.78rem;">No replies yet. Be the first to reply!</span>' : ''}
+            ${replies.map(r => `
+              <div style="background: var(--bg-primary); padding: 0.45rem 0.65rem; border-radius: 6px; border: 1px solid var(--border-color); font-size: 0.82rem;">
+                <div style="display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--text-muted); margin-bottom: 0.2rem;">
+                  <span>${r.isAnonymous ? '🔒 Anonymous' : '👤 ' + escapeHtml(r.authorName)}</span>
+                  <span>${timeAgo(r.createdAt)}</span>
+                </div>
+                <div style="color: var(--text-main); font-weight: 500;">${escapeHtml(r.text)}</div>
+              </div>
+            `).join('')}
+          </div>
+
+          <!-- Inline Reply Input Form -->
+          <div style="display: flex; gap: 0.35rem; align-items: center;">
+            <input type="text" class="form-input qa-reply-input" data-qid="${q.id}" placeholder="Write a reply..." style="flex: 1; padding: 0.35rem 0.6rem; font-size: 0.8rem;">
+            <label style="display: flex; align-items: center; gap: 0.25rem; font-size: 0.72rem; cursor: pointer; white-space: nowrap;">
+              <input type="checkbox" class="qa-reply-anon-check" data-qid="${q.id}">
+              <span>🔒 Anonymous</span>
+            </label>
+            <button type="button" class="btn btn-primary qa-submit-reply-btn" data-qid="${q.id}" style="padding: 0.35rem 0.65rem; font-size: 0.78rem; font-weight: 700; white-space: nowrap;">
+              Reply ➔
+            </button>
+          </div>
+        </div>
+
+      </div>
+    `;
+  }).join('');
+
+  // Attach reply toggle handlers
+  container.querySelectorAll('.qa-toggle-replies-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const qid = btn.dataset.qid;
+      const threadEl = document.getElementById(`qaRepliesThread_${qid}`);
+      if (threadEl) {
+        const isClosed = threadEl.style.display === 'none';
+        threadEl.style.display = isClosed ? 'block' : 'none';
+        btn.textContent = isClosed ? `💬 Close replies ▴` : `💬 ${(questions.find(q=>q.id===qid)?.replies||[]).length} replies ▾`;
+      }
+    });
+  });
+
+  // Attach reply submit handlers
+  container.querySelectorAll('.qa-submit-reply-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const qid = btn.dataset.qid;
+      const card = btn.closest('.qa-item-card');
+      const input = card ? card.querySelector(`.qa-reply-input[data-qid="${qid}"]`) : null;
+      const anonCheck = card ? card.querySelector(`.qa-reply-anon-check[data-qid="${qid}"]`) : null;
+
+      const text = input ? input.value.trim() : '';
+      if (!text) {
+        if (input) input.focus();
+        return;
+      }
+
+      const isAnonymous = anonCheck ? anonCheck.checked : false;
+      const payload = {
+        pin: currentPin,
+        questionId: qid,
+        studentId: studentInfo ? studentInfo.studentId : 'guest',
+        authorName: studentInfo ? studentInfo.fullName : 'Student',
+        text,
+        isAnonymous
+      };
+
+      const isOnline = navigator.onLine && socket && socket.connected;
+
+      if (!isOnline) {
+        // Enqueue offline reply
+        const queue = getOfflineQueue();
+        const tempId = `temp_rep_${Date.now()}`;
+        queue.push({
+          type: 'add_reply',
+          payload,
+          tempId,
+          timestamp: Date.now()
+        });
+        saveOfflineQueue(queue);
+
+        // Optimistically insert reply into local question
+        const targetQ = localCachedQuestions.find(q => q.id === qid);
+        if (targetQ) {
+          if (!targetQ.replies) targetQ.replies = [];
+          targetQ.replies.push({
+            id: tempId,
+            questionId: qid,
+            authorName: isAnonymous ? 'Anonymous' : payload.authorName,
+            isAnonymous,
+            text,
+            createdAt: Date.now(),
+            isOfflinePending: true
+          });
+          saveCachedQuestions(currentPin, localCachedQuestions);
+          renderStudentQA(localCachedQuestions);
+          // Re-open thread
+          const threadEl = document.getElementById(`qaRepliesThread_${qid}`);
+          if (threadEl) threadEl.style.display = 'block';
+        }
+      } else {
+        if (socket && socket.connected) {
+          socket.emit('qa_add_reply', payload);
+        } else {
+          fetch(`/api/session/${currentPin}/qa/${qid}/reply`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          }).catch(err => console.error(err));
+        }
+      }
+
+      if (input) input.value = '';
+    });
+  });
+
+  // Attach upvote click handlers with offline optimistic support
+  container.querySelectorAll('.qa-upvote-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const questionId = btn.dataset.qid;
+      if (!questionId || !currentPin) return;
+
+      const payload = {
+        pin: currentPin,
+        questionId,
+        studentId: studentInfo ? studentInfo.studentId : 'guest'
+      };
+
+      const isOnline = navigator.onLine && socket && socket.connected;
+
+      if (!isOnline) {
+        // Enqueue offline like
+        const queue = getOfflineQueue();
+        queue.push({
+          type: 'toggle_like',
+          payload,
+          timestamp: Date.now()
+        });
+        saveOfflineQueue(queue);
+
+        // Optimistically toggle upvote
+        const targetQ = localCachedQuestions.find(q => q.id === questionId);
+        if (targetQ) {
+          targetQ.hasUpvoted = !targetQ.hasUpvoted;
+          targetQ.upvotes = targetQ.hasUpvoted ? targetQ.upvotes + 1 : Math.max(0, targetQ.upvotes - 1);
+          saveCachedQuestions(currentPin, localCachedQuestions);
+          renderStudentQA(localCachedQuestions);
+        }
+      } else {
+        if (socket && socket.connected) {
+          socket.emit('qa_toggle_upvote', payload);
+        } else {
+          fetch(`/api/session/${currentPin}/qa/${questionId}/upvote`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          }).catch(err => console.error(err));
+        }
+      }
+    });
+  });
+}
+
+function timeAgo(ms) {
+  if (!ms) return 'just now';
+  const diffSec = Math.floor((Date.now() - ms) / 1000);
+  if (diffSec < 15) return 'just now';
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  return `${Math.floor(diffMin / 60)}h ago`;
+}
+
+function escapeHtml(text) {
+  if (!text) return '';
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+/**
+ * In-Situ Micro-Poll & Word Cloud Module for Student PWA
+ */
+let studentActivePoll = null;
+let studentPollCountdownInterval = null;
+let studentPollMyVote = null;
+
+function setupStudentPollListeners() {
+  const closeBtn = document.getElementById('closeStudentPollModalBtn');
+  const dismissBtn = document.getElementById('dismissStudentPollModalBtn');
+  const wordSubmitBtn = document.getElementById('studentPollWordSubmitBtn');
+  const wordInput = document.getElementById('studentPollWordInput');
+
+  const hideModal = () => {
+    const modal = document.getElementById('studentPollModal');
+    if (modal) modal.style.display = 'none';
+  };
+
+  if (closeBtn) {
+    closeBtn.addEventListener('click', () => {
+      hideModal();
+      if (studentPollCountdownInterval) {
+        clearInterval(studentPollCountdownInterval);
+        studentPollCountdownInterval = null;
+      }
+    });
+  }
+
+  if (dismissBtn) {
+    dismissBtn.addEventListener('click', hideModal);
+  }
+
+  if (wordSubmitBtn && wordInput) {
+    wordSubmitBtn.addEventListener('click', () => {
+      const word = wordInput.value.trim();
+      if (!word) {
+        wordInput.focus();
+        return;
+      }
+      submitStudentPollVote(word);
+      wordInput.disabled = true;
+      wordSubmitBtn.disabled = true;
+      const lockedBanner = document.getElementById('studentPollLockedBanner');
+      if (lockedBanner) {
+        lockedBanner.style.display = 'block';
+        lockedBanner.textContent = `✓ Word "${word}" submitted! Watching live cloud...`;
+      }
+    });
+
+    wordInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        wordSubmitBtn.click();
+      }
+    });
+  }
+}
+
+function onStudentPollStarted(poll) {
+  studentActivePoll = poll;
+  studentPollMyVote = null;
+
+  // Haptic alert & Web Audio chime
+  if (navigator.vibrate) {
+    try { navigator.vibrate([150, 100, 150]); } catch (e) {}
+  }
+  if (typeof playCheckpointChime === 'function') {
+    try { playCheckpointChime(); } catch (e) {}
+  }
+
+  const modal = document.getElementById('studentPollModal');
+  if (!modal) return;
+
+  modal.style.display = 'flex';
+  document.getElementById('studentPollQuestionText').textContent = poll.questionText;
+
+  const typeBadge = document.getElementById('studentPollTypeBadge');
+  if (typeBadge) {
+    typeBadge.textContent = poll.type === 'word_cloud' ? '☁️ Live Word Cloud' : '📊 In-Situ Poll';
+  }
+
+  const lockedBanner = document.getElementById('studentPollLockedBanner');
+  if (lockedBanner) lockedBanner.style.display = 'none';
+
+  const resultBanner = document.getElementById('studentPollResultBanner');
+  if (resultBanner) resultBanner.style.display = 'none';
+
+  const optContainer = document.getElementById('studentPollOptionsContainer');
+  const wordContainer = document.getElementById('studentPollWordInputContainer');
+  const wordInput = document.getElementById('studentPollWordInput');
+  const wordSubmitBtn = document.getElementById('studentPollWordSubmitBtn');
+
+  if (poll.type === 'word_cloud') {
+    if (optContainer) optContainer.style.display = 'none';
+    if (wordContainer) wordContainer.style.display = 'block';
+    if (wordInput) {
+      wordInput.value = '';
+      wordInput.disabled = false;
+      wordInput.focus();
+    }
+    if (wordSubmitBtn) wordSubmitBtn.disabled = false;
+  } else {
+    if (wordContainer) wordContainer.style.display = 'none';
+    if (optContainer) {
+      optContainer.style.display = 'flex';
+      const letters = ['A', 'B', 'C', 'D', 'E'];
+      optContainer.innerHTML = poll.options.map((opt, idx) => {
+        const letter = letters[idx] || (idx + 1);
+        return `
+          <button type="button" class="btn btn-outline student-poll-btn" data-opt="${escapeHtml(opt)}" style="width: 100%; padding: 0.85rem 1rem; font-size: 0.95rem; font-weight: 600; text-align: left; border-radius: 10px; display: flex; align-items: center; justify-content: space-between; cursor: pointer; transition: all 0.2s ease; border: 1.5px solid var(--border-color); background: var(--bg-secondary); color: var(--text-main);">
+            <span><strong style="color: var(--accent-cyan); margin-right: 0.5rem;">${letter}.</strong> <span class="student-poll-opt-label">${escapeHtml(opt)}</span></span>
+            <span class="student-poll-opt-tag" style="font-size: 0.8rem; opacity: 0.65;">Select ➔</span>
+          </button>
+        `;
+      }).join('');
+
+      optContainer.querySelectorAll('.student-poll-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          // If poll already closed, do nothing
+          if (studentActivePoll && studentActivePoll.isActive === false) return;
+
+          const opt = btn.dataset.opt;
+          submitStudentPollVote(opt);
+
+          // Mark selected answer with neutral blue border, keep all options clickable to allow switching before time runs out!
+          optContainer.querySelectorAll('.student-poll-btn').forEach(b => {
+            const isSelected = b.dataset.opt === opt;
+            const tag = b.querySelector('.student-poll-opt-tag');
+            if (isSelected) {
+              b.style.border = '2px solid var(--accent-cyan)';
+              b.style.background = 'var(--accent-cyan-light)';
+              b.style.color = 'var(--text-main)';
+              b.style.fontWeight = '800';
+              b.style.opacity = '1';
+              if (tag) tag.innerHTML = '✓ Selected (can change)';
+            } else {
+              b.style.border = '1.5px solid var(--border-color)';
+              b.style.background = 'var(--bg-secondary)';
+              b.style.color = 'var(--text-main)';
+              b.style.fontWeight = '600';
+              b.style.opacity = '1';
+              if (tag) tag.innerHTML = 'Select ➔';
+            }
+          });
+
+          if (lockedBanner) {
+            lockedBanner.style.display = 'block';
+            lockedBanner.style.background = 'var(--accent-cyan-light)';
+            lockedBanner.style.borderColor = 'var(--accent-cyan)';
+            lockedBanner.style.color = 'var(--accent-cyan)';
+            lockedBanner.innerHTML = `✓ Choice recorded: <strong>"${escapeHtml(opt)}"</strong> <span style="font-size: 0.78rem; opacity: 0.85;">(You can change your choice until time expires)</span>`;
+          }
+        });
+      });
+    }
+  }
+
+  // Start countdown ticker
+  if (studentPollCountdownInterval) clearInterval(studentPollCountdownInterval);
+  const countdownEl = document.getElementById('studentPollCountdown');
+
+  studentPollCountdownInterval = setInterval(() => {
+    const remainingMs = poll.expiresAt - Date.now();
+    const remainingSec = Math.max(0, Math.ceil(remainingMs / 1000));
+    if (countdownEl) {
+      countdownEl.textContent = `⏱️ ${remainingSec}s`;
+    }
+    if (remainingSec <= 0) {
+      clearInterval(studentPollCountdownInterval);
+      studentPollCountdownInterval = null;
+    }
+  }, 1000);
+}
+
+function submitStudentPollVote(answer) {
+  studentPollMyVote = answer;
+  const payload = {
+    pin: currentPin,
+    studentId: studentInfo ? studentInfo.studentId : 'guest',
+    answer
+  };
+
+  if (socket && socket.connected) {
+    socket.emit('poll_vote', payload);
+  } else {
+    fetch(`/api/session/${currentPin}/poll/vote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }).catch(err => console.error(err));
+  }
+}
+
+function onStudentPollUpdated(poll) {
+  studentActivePoll = poll;
+}
+
+function onStudentPollClosed(poll) {
+  studentActivePoll = poll;
+  if (studentActivePoll) studentActivePoll.isActive = false;
+
+  if (studentPollCountdownInterval) {
+    clearInterval(studentPollCountdownInterval);
+    studentPollCountdownInterval = null;
+  }
+
+  const countdownEl = document.getElementById('studentPollCountdown');
+  if (countdownEl) countdownEl.textContent = '⏱️ Closed';
+
+  const lockedBanner = document.getElementById('studentPollLockedBanner');
+  if (lockedBanner) lockedBanner.style.display = 'none';
+
+  // Disable any open inputs
+  const wordInput = document.getElementById('studentPollWordInput');
+  const wordSubmitBtn = document.getElementById('studentPollWordSubmitBtn');
+  if (wordInput) wordInput.disabled = true;
+  if (wordSubmitBtn) wordSubmitBtn.disabled = true;
+
+  const optContainer = document.getElementById('studentPollOptionsContainer');
+  if (optContainer) {
+    const hasCorrectAnswer = Boolean(poll.correctAnswer);
+
+    optContainer.querySelectorAll('.student-poll-btn').forEach(b => {
+      b.disabled = true;
+      b.style.cursor = 'default';
+      const opt = b.dataset.opt;
+      const isSelectedByStudent = (studentPollMyVote === opt);
+      const isCorrectOption = (poll.correctAnswer === opt);
+      const tag = b.querySelector('.student-poll-opt-tag');
+
+      if (hasCorrectAnswer) {
+        if (isSelectedByStudent && isCorrectOption) {
+          // Student answered and is CORRECT! -> Color Green
+          b.style.border = '2.5px solid var(--accent-emerald)';
+          b.style.background = 'var(--accent-emerald-light)';
+          b.style.color = 'var(--accent-emerald)';
+          b.style.fontWeight = '800';
+          b.style.opacity = '1';
+          if (tag) tag.innerHTML = '🎉 Correct!';
+        } else if (isSelectedByStudent && !isCorrectOption) {
+          // Student answered and is WRONG! -> Color Red
+          b.style.border = '2.5px solid var(--accent-red)';
+          b.style.background = 'var(--accent-red-light)';
+          b.style.color = 'var(--accent-red)';
+          b.style.fontWeight = '800';
+          b.style.opacity = '1';
+          if (tag) tag.innerHTML = '❌ Incorrect';
+        } else if (!isSelectedByStudent && isCorrectOption) {
+          // Official correct answer that student did not pick -> Highlight Green outline
+          b.style.border = '2px solid var(--accent-emerald)';
+          b.style.background = 'rgba(21, 128, 61, 0.12)';
+          b.style.color = 'var(--accent-emerald)';
+          b.style.fontWeight = '700';
+          b.style.opacity = '1';
+          if (tag) tag.innerHTML = '✓ Official Answer';
+        } else {
+          // Other wrong unselected options
+          b.style.opacity = '0.35';
+          b.style.border = '1px solid var(--border-color)';
+          b.style.background = 'transparent';
+          if (tag) tag.innerHTML = '';
+        }
+      } else {
+        // No official correct answer (General poll/survey) -> Keep student choice neutral blue
+        if (isSelectedByStudent) {
+          b.style.border = '2px solid var(--accent-cyan)';
+          b.style.background = 'var(--accent-cyan-light)';
+          b.style.fontWeight = '800';
+          b.style.opacity = '1';
+          if (tag) tag.innerHTML = '✓ Your Choice';
+        } else {
+          b.style.opacity = '0.5';
+          if (tag) tag.innerHTML = '';
+        }
+      }
+    });
+  }
+
+  const resultBanner = document.getElementById('studentPollResultBanner');
+  const resultText = document.getElementById('studentPollResultText');
+  if (resultBanner && resultText) {
+    resultBanner.style.display = 'block';
+    if (poll.correctAnswer) {
+      if (studentPollMyVote === poll.correctAnswer) {
+        resultText.innerHTML = `
+          <div style="font-size: 1.05rem; font-weight: 800; color: var(--accent-emerald); margin-bottom: 0.25rem;">
+            🎉 Excellent, you got it right!
+          </div>
+          <div style="font-size: 0.85rem; color: var(--text-main);">
+            Official answer: <strong class="text-emerald">${escapeHtml(poll.correctAnswer)}</strong>
+          </div>
+        `;
+      } else if (studentPollMyVote) {
+        resultText.innerHTML = `
+          <div style="font-size: 1.05rem; font-weight: 800; color: var(--accent-red); margin-bottom: 0.25rem;">
+            ❌ Incorrect Answer
+          </div>
+          <div style="font-size: 0.85rem; color: var(--text-main);">
+            You selected: <strong class="text-red">${escapeHtml(studentPollMyVote)}</strong> • Official answer: <strong class="text-emerald">${escapeHtml(poll.correctAnswer)}</strong>
+          </div>
+        `;
+      } else {
+        resultText.innerHTML = `
+          <div style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 0.25rem;">
+            Time expired (No answer submitted)
+          </div>
+          <div style="font-size: 0.85rem; color: var(--text-main);">
+            Official answer: <strong class="text-emerald">${escapeHtml(poll.correctAnswer)}</strong>
+          </div>
+        `;
+      }
+    } else {
+      resultText.innerHTML = `
+        <div style="font-size: 0.95rem; font-weight: 700; color: var(--text-main);">
+          Poll concluded! Total classroom votes collected: <strong class="text-cyan">${poll.totalVotes || 0}</strong>
+        </div>
+      `;
+    }
+  }
+}
+
+/**
+ * Module 3: Silent Comprehension & Pace Feedback for Student (FR-14)
+ * Supports:
+ * - Single active selection (only 1 active status at a time)
+ * - Mid-lesson status change (updates previous vote on server)
+ * - 5-minute background rolling decay (happens silently in the background with zero visible clock)
+ */
+let studentActivePaceSentiment = null;
+let studentPaceExpiresAt = null;
+let studentPaceResetTimer = null;
+
+const PACE_LABELS = {
+  too_fast: '⚡ Too Fast',
+  good_pace: '👍 Great Pace',
+  confused: '🤔 Confused'
+};
+
+function setupStudentPaceListeners() {
+  const paceBtns = document.querySelectorAll('.student-pace-btn');
+  const toast = document.getElementById('studentPaceFeedbackToast');
+
+  // Restore saved active pace vote from sessionStorage if valid
+  try {
+    const saved = sessionStorage.getItem('eduflow_student_pace');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (parsed.sentiment && parsed.expiresAt > Date.now()) {
+        activatePaceSelection(parsed.sentiment, parsed.expiresAt);
+      } else {
+        sessionStorage.removeItem('eduflow_student_pace');
+      }
+    }
+  } catch (e) {}
+
+  paceBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const sentiment = btn.dataset.sentiment;
+      if (!currentPin) {
+        alert('Please join an active lecture session first.');
+        return;
+      }
+
+      // Visual tap animation
+      btn.style.transform = 'scale(0.92)';
+      setTimeout(() => { btn.style.transform = ''; }, 150);
+
+      // Determine voter identity (student ID or device token)
+      const voterId = studentInfo ? studentInfo.studentId : (savedIdentity ? savedIdentity.studentId : 'anon_student');
+
+      // 5-minute expiration timestamp
+      const expiresAt = Date.now() + 5 * 60 * 1000;
+      activatePaceSelection(sentiment, expiresAt);
+
+      // Submit feedback over WebSocket or fallback to REST
+      const payload = { pin: currentPin, voterId, sentiment };
+      if (socket && socket.connected) {
+        socket.emit('pace_feedback', payload);
+      } else {
+        fetch(`/api/session/${currentPin}/pace`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        }).catch(err => console.error(err));
+      }
+
+      // Show temporary toast
+      if (toast) {
+        toast.style.display = 'block';
+        toast.style.color = 'var(--accent-emerald)';
+        toast.textContent = `✓ Feedback updated: ${PACE_LABELS[sentiment] || sentiment} (Anonymous)`;
+        setTimeout(() => { if (toast) toast.style.display = 'none'; }, 2500);
+      }
+    });
+  });
+
+  function activatePaceSelection(sentiment, expiresAt) {
+    studentActivePaceSentiment = sentiment;
+    studentPaceExpiresAt = expiresAt;
+
+    // Save to sessionStorage
+    try {
+      sessionStorage.setItem('eduflow_student_pace', JSON.stringify({ sentiment, expiresAt }));
+    } catch (e) {}
+
+    // Update button states (Single active highlight)
+    paceBtns.forEach(b => {
+      if (b.dataset.sentiment === sentiment) {
+        b.className = 'btn btn-primary student-pace-btn active';
+        b.style.borderColor = 'var(--accent-cyan)';
+        b.style.background = 'var(--accent-cyan)';
+        b.style.color = '#ffffff';
+        b.style.fontWeight = '800';
+      } else {
+        b.className = 'btn btn-outline student-pace-btn';
+        b.style.borderColor = 'var(--border-color)';
+        b.style.background = 'transparent';
+        b.style.color = 'var(--text-main)';
+        b.style.fontWeight = '600';
+      }
+    });
+
+    // Run 5-minute background timer without any visible ticking clock
+    if (studentPaceResetTimer) clearTimeout(studentPaceResetTimer);
+    const delayMs = Math.max(0, expiresAt - Date.now());
+    studentPaceResetTimer = setTimeout(() => {
+      resetPaceSelection();
+    }, delayMs);
+  }
+
+  function resetPaceSelection() {
+    studentActivePaceSentiment = null;
+    studentPaceExpiresAt = null;
+    if (studentPaceResetTimer) {
+      clearTimeout(studentPaceResetTimer);
+      studentPaceResetTimer = null;
+    }
+    try { sessionStorage.removeItem('eduflow_student_pace'); } catch (e) {}
+
+    // Reset button states back to neutral
+    paceBtns.forEach(b => {
+      b.className = 'btn btn-outline student-pace-btn';
+      b.style.borderColor = 'var(--border-color)';
+      b.style.background = 'transparent';
+      b.style.color = 'var(--text-main)';
+      b.style.fontWeight = '600';
+    });
+  }
+}
+
+/**
+ * Module 4: 24/7 Asynchronous Course Portal & Forum (FR-11)
+ * Accessible anytime outside of lecture hours without requiring an active lecture PIN:
+ * - Persistent Course Forum (Q&A discussions, replies, upvotes)
+ * - Individual Personal Attendance History & Metrics
+ */
+
+function openStudentCoursePortal(courseId, courseData) {
+  if (!courseId) return;
+
+  activePortalCourseId = courseId;
+  activePortalCourseData = courseData || null;
+
+  const loginScreen = document.getElementById('studentLoginScreen');
+  const hubScreen = document.getElementById('studentHubScreen');
+  const standbyScreen = document.getElementById('studentStandbyScreen');
+  const checkpointScreen = document.getElementById('studentCheckpointScreen');
+  const portalScreen = document.getElementById('studentCoursePortalScreen');
+
+  if (loginScreen) loginScreen.style.display = 'none';
+  if (hubScreen) hubScreen.style.display = 'none';
+  if (standbyScreen) standbyScreen.style.display = 'none';
+  if (checkpointScreen) checkpointScreen.style.display = 'none';
+  if (portalScreen) portalScreen.style.display = 'block';
+
+  // Set course header information
+  const courseTitleEl = document.getElementById('portalCourseName');
+  const courseDetailsEl = document.getElementById('portalCourseDetails');
+  const liveBanner = document.getElementById('portalLiveSessionBanner');
+  const livePinLabel = document.getElementById('portalLivePinLabel');
+  const joinLiveBtn = document.getElementById('portalJoinLiveBtn');
+
+  if (courseData) {
+    if (courseTitleEl) courseTitleEl.textContent = `${courseData.courseId} - ${courseData.courseName || ''}`;
+    if (courseDetailsEl) {
+      courseDetailsEl.textContent = `${courseData.lecturerName || ''} • Room ${courseData.room || 'TBD'} • ${courseData.schedule || ''}`;
+    }
+
+    if (courseData.isLiveNow && courseData.activePin) {
+      if (liveBanner) liveBanner.style.display = 'flex';
+      if (livePinLabel) livePinLabel.textContent = `(PIN: ${courseData.activePin})`;
+      if (joinLiveBtn) {
+        joinLiveBtn.onclick = () => {
+          joinLectureWithPin(courseData.activePin);
+        };
+      }
+    } else {
+      if (liveBanner) liveBanner.style.display = 'none';
+    }
+  } else {
+    if (courseTitleEl) courseTitleEl.textContent = courseId;
+    if (liveBanner) liveBanner.style.display = 'none';
+  }
+
+  // Set student identity display
+  const sid = studentInfo ? studentInfo.studentId : (savedIdentity ? savedIdentity.studentId : '');
+  const sname = studentInfo ? studentInfo.fullName : (savedIdentity ? savedIdentity.fullName : `Student ${sid}`);
+
+  const nameEl = document.getElementById('portalStudentName');
+  const idEl = document.getElementById('portalStudentId');
+  if (nameEl) nameEl.textContent = sname;
+  if (idEl) idEl.textContent = sid || '-----';
+
+  // Reset to Forum tab by default
+  switchPortalTab('forum');
+
+  // Load 24/7 Course Forum threads
+  fetchCourseForumQA(courseId, sid);
+
+  // Load Student's Personal Attendance History
+  if (sid) {
+    fetchStudentCourseAttendance(courseId, sid);
+  }
+
+  // Join course forum socket room for live updates
+  if (socket && socket.connected) {
+    socket.emit('join_course_forum', { courseId, studentId: sid });
+  }
+}
+
+function switchPortalTab(tabName) {
+  const forumTabBtn = document.getElementById('portalTabForumBtn');
+  const attTabBtn = document.getElementById('portalTabAttendanceBtn');
+  const forumContent = document.getElementById('portalForumTabContent');
+  const attContent = document.getElementById('portalAttendanceTabContent');
+
+  if (tabName === 'attendance') {
+    if (forumTabBtn) forumTabBtn.className = 'btn btn-outline';
+    if (attTabBtn) attTabBtn.className = 'btn btn-primary';
+    if (forumContent) forumContent.style.display = 'none';
+    if (attContent) attContent.style.display = 'block';
+  } else {
+    // Forum Tab (Default)
+    if (forumTabBtn) forumTabBtn.className = 'btn btn-primary';
+    if (attTabBtn) attTabBtn.className = 'btn btn-outline';
+    if (forumContent) forumContent.style.display = 'block';
+    if (attContent) attContent.style.display = 'none';
+  }
+}
+
+async function fetchStudentCourseAttendance(courseId, studentId) {
+  if (!courseId || !studentId) return;
+  try {
+    const res = await fetch(`/api/student/${encodeURIComponent(studentId)}/course/${encodeURIComponent(courseId)}/attendance`);
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data.success && data.record) {
+      portalAttendanceRecord = data.record;
+      renderPortalAttendance(data.record);
+    }
+  } catch (err) {
+    console.warn('Could not fetch student course attendance:', err);
+  }
+}
+
+function renderPortalAttendance(record) {
+  const stats = record.stats || {};
+  const rateEl = document.getElementById('portalAttendanceRate');
+  const attendedEl = document.getElementById('portalAttendedCount');
+  const lateEl = document.getElementById('portalLateCount');
+  const absentEl = document.getElementById('portalAbsentCount');
+  const completedEl = document.getElementById('portalCompletedLessonsCount');
+  const lessonsListEl = document.getElementById('portalLessonsList');
+
+  const rate = stats.attendanceRate !== undefined ? stats.attendanceRate : 100;
+  if (rateEl) {
+    rateEl.textContent = `${rate}%`;
+    rateEl.style.color = rate >= 80 ? 'var(--accent-emerald)' : (rate >= 60 ? 'var(--accent-yellow)' : 'var(--accent-red)');
+  }
+  if (attendedEl) attendedEl.textContent = stats.attendedLessons || 0;
+  if (lateEl) lateEl.textContent = stats.lateLessons || 0;
+  if (absentEl) absentEl.textContent = stats.absentLessons || 0;
+  if (completedEl) completedEl.textContent = stats.completedLessons || 0;
+
+  if (!lessonsListEl) return;
+  if (!record.lessons || record.lessons.length === 0) {
+    lessonsListEl.innerHTML = `<div class="text-muted" style="text-align: center; padding: 1.5rem; font-size: 0.85rem; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 8px;">No lessons recorded for this course.</div>`;
+    return;
+  }
+
+  lessonsListEl.innerHTML = record.lessons.map(l => {
+    let badgeHtml = '';
+    if (l.status === 'PRESENT') {
+      badgeHtml = `<span class="badge-status badge-present" style="font-size: 0.72rem; padding: 0.25rem 0.55rem; font-weight: 700;">✓ Present</span>`;
+    } else if (l.status === 'LATE') {
+      badgeHtml = `<span class="badge-status badge-late" style="font-size: 0.72rem; padding: 0.25rem 0.55rem; font-weight: 700;">⏰ Late</span>`;
+    } else if (l.status === 'ABSENT') {
+      badgeHtml = `<span class="badge-status badge-absent" style="font-size: 0.72rem; padding: 0.25rem 0.55rem; font-weight: 700;">❌ Absent</span>`;
+    } else if (l.status === 'LIVE_NOW') {
+      badgeHtml = `<span class="badge-status" style="background: var(--accent-emerald-light); border: 1px solid var(--accent-emerald); color: var(--accent-emerald); font-size: 0.72rem; padding: 0.25rem 0.55rem; font-weight: 800;">⚡ Live Lecture Now</span>`;
+    } else {
+      badgeHtml = `<span class="badge-status" style="border: 1px solid var(--border-color); color: var(--text-subtle); font-size: 0.72rem; padding: 0.25rem 0.55rem;">📅 Scheduled</span>`;
+    }
+
+    return `
+      <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.8rem 0.95rem; display: flex; justify-content: space-between; align-items: center; gap: 0.6rem;">
+        <div>
+          <div style="font-size: 0.88rem; font-weight: 700; color: var(--text-main);">
+            Lesson ${l.lessonNumber}: ${escapeHtml(l.title || '')}
+          </div>
+          <div class="text-subtle" style="font-size: 0.73rem; margin-top: 0.2rem;">
+            📅 ${l.date || ''} • 🕒 ${l.time || ''}
+          </div>
+        </div>
+        <div>
+          ${badgeHtml}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function fetchCourseForumQA(courseId, studentId) {
+  if (!courseId) return;
+  try {
+    const sid = studentId || (studentInfo ? studentInfo.studentId : (savedIdentity ? savedIdentity.studentId : ''));
+    const res = await fetch(`/api/course/${encodeURIComponent(courseId)}/qa?studentId=${encodeURIComponent(sid)}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data.success && Array.isArray(data.questions)) {
+      portalCachedQuestions = data.questions;
+      renderPortalQA(data.questions);
+    }
+  } catch (err) {
+    console.warn('Could not fetch course forum Q&A:', err);
+  }
+}
+
+function renderPortalQA(questions) {
+  const listEl = document.getElementById('portalQuestionsList');
+  const countEl = document.getElementById('portalForumCount');
+  const badgeEl = document.getElementById('portalForumBadge');
+
+  if (countEl) countEl.textContent = questions.length;
+  if (badgeEl) badgeEl.textContent = questions.length;
+  if (!listEl) return;
+
+  if (!questions || questions.length === 0) {
+    listEl.innerHTML = `
+      <div class="text-muted" style="text-align: center; padding: 1.5rem; font-size: 0.85rem; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px;">
+        No questions in forum yet. Be the first to ask! 🚀
+      </div>
+    `;
+    return;
+  }
+
+  const sid = studentInfo ? String(studentInfo.studentId) : (savedIdentity ? String(savedIdentity.studentId) : '');
+
+  listEl.innerHTML = questions.map(q => {
+    const hasVoted = q.hasUpvoted || (q.voters && q.voters.includes(sid));
+    const isPinned = q.isPinned;
+    const isAnswered = q.isAnswered;
+    const replies = q.replies || [];
+
+    return `
+      <div class="portal-qa-item" style="background: var(--bg-secondary); border: 1px solid ${isPinned ? 'var(--accent-cyan)' : 'var(--border-color)'}; border-radius: 10px; padding: 0.9rem; position: relative;">
+        ${isPinned ? '<div style="font-size: 0.72rem; color: var(--accent-cyan); font-weight: 700; margin-bottom: 0.3rem;">📌 PINNED BY LECTURER</div>' : ''}
+        ${isAnswered ? '<div style="font-size: 0.72rem; color: var(--accent-emerald); font-weight: 700; margin-bottom: 0.3rem;">✓ ANSWERED BY COURSE STAFF</div>' : ''}
+
+        <div style="font-size: 0.92rem; color: var(--text-main); font-weight: 600; line-height: 1.4; margin-bottom: 0.6rem;">
+          ${escapeHtml(q.text)}
+        </div>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.4rem;">
+          <div style="font-size: 0.75rem; color: var(--text-muted); display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap;">
+            <span>${q.isAnonymous ? '🔒 Anonymous' : '👤 ' + escapeHtml(q.authorName)}</span>
+            <span>•</span>
+            <span class="text-subtle">${timeAgo(q.createdAt)}</span>
+          </div>
+
+          <div style="display: flex; gap: 0.4rem; align-items: center;">
+            <button type="button" class="btn btn-outline portal-toggle-replies-btn" data-qid="${q.id}" style="padding: 0.25rem 0.55rem; font-size: 0.75rem; border-radius: 6px; cursor: pointer;">
+              💬 ${replies.length} replies ▾
+            </button>
+            <button class="portal-upvote-btn btn ${hasVoted ? 'btn-primary' : 'btn-outline'}" 
+                    data-qid="${q.id}" 
+                    title="${hasVoted ? 'Unlike' : 'Like'}"
+                    style="padding: 0.28rem 0.65rem; font-size: 0.82rem; font-weight: 700; border-radius: 8px; display: flex; align-items: center; gap: 0.35rem; cursor: pointer; transition: transform 0.15s ease;">
+              <span>👍</span>
+              <span>${q.upvotes}</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Threaded Replies Container -->
+        <div id="portalRepliesThread_${q.id}" style="display: none; border-top: 1px solid var(--border-color); margin-top: 0.75rem; padding-top: 0.65rem;">
+          <div class="portal-replies-list" style="display: flex; flex-direction: column; gap: 0.45rem; margin-bottom: 0.65rem;">
+            ${replies.length === 0 ? '<span class="text-subtle" style="font-size: 0.78rem;">No replies yet. Be the first to reply!</span>' : ''}
+            ${replies.map(r => `
+              <div style="background: var(--bg-primary); padding: 0.45rem 0.65rem; border-radius: 6px; border: 1px solid var(--border-color); font-size: 0.82rem;">
+                <div style="display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--text-muted); margin-bottom: 0.2rem;">
+                  <span>${r.isAnonymous ? '🔒 Anonymous' : '👤 ' + escapeHtml(r.authorName)}</span>
+                  <span>${timeAgo(r.createdAt)}</span>
+                </div>
+                <div style="color: var(--text-main); font-weight: 500;">${escapeHtml(r.text)}</div>
+              </div>
+            `).join('')}
+          </div>
+
+          <!-- Inline Reply Box -->
+          <div style="display: flex; gap: 0.35rem; align-items: center;">
+            <input type="text" class="form-input portal-reply-input" data-qid="${q.id}" placeholder="Write a reply to this question..." style="flex: 1; padding: 0.35rem 0.6rem; font-size: 0.8rem;">
+            <label style="display: flex; align-items: center; gap: 0.25rem; font-size: 0.72rem; cursor: pointer; white-space: nowrap;">
+              <input type="checkbox" class="portal-reply-anon-check" data-qid="${q.id}">
+              <span>🔒 Anonymous</span>
+            </label>
+            <button type="button" class="btn btn-primary portal-submit-reply-btn" data-qid="${q.id}" style="padding: 0.35rem 0.65rem; font-size: 0.78rem; font-weight: 700; white-space: nowrap;">
+              Reply ➔
+            </button>
+          </div>
+        </div>
+
+      </div>
+    `;
+  }).join('');
+
+  // Attach reply toggle click handlers
+  listEl.querySelectorAll('.portal-toggle-replies-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const qid = btn.dataset.qid;
+      const threadEl = document.getElementById(`portalRepliesThread_${qid}`);
+      if (threadEl) {
+        const isClosed = threadEl.style.display === 'none';
+        threadEl.style.display = isClosed ? 'block' : 'none';
+        btn.textContent = isClosed ? `💬 Close replies ▴` : `💬 ${(questions.find(q=>q.id===qid)?.replies||[]).length} replies ▾`;
+      }
+    });
+  });
+
+  // Attach upvote click handlers
+  listEl.querySelectorAll('.portal-upvote-btn').forEach(btn => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const qid = btn.dataset.qid;
+      if (!qid || !activePortalCourseId) return;
+      const sid = studentInfo ? studentInfo.studentId : (savedIdentity ? savedIdentity.studentId : 'guest');
+
+      btn.style.transform = 'scale(0.9)';
+      setTimeout(() => { btn.style.transform = ''; }, 150);
+
+      if (socket && socket.connected) {
+        socket.emit('course_qa_toggle_upvote', { courseId: activePortalCourseId, questionId: qid, studentId: sid });
+      } else {
+        await fetch(`/api/course/${encodeURIComponent(activePortalCourseId)}/qa/${encodeURIComponent(qid)}/upvote`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ studentId: sid })
+        });
+        fetchCourseForumQA(activePortalCourseId, sid);
+      }
+    });
+  });
+
+  // Attach reply submit handlers
+  listEl.querySelectorAll('.portal-submit-reply-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const qid = btn.dataset.qid;
+      const card = btn.closest('.portal-qa-item');
+      const input = card ? card.querySelector(`.portal-reply-input[data-qid="${qid}"]`) : null;
+      const anonCheck = card ? card.querySelector(`.portal-reply-anon-check[data-qid="${qid}"]`) : null;
+      const text = input ? input.value.trim() : '';
+      if (!text) {
+        if (input) input.focus();
+        return;
+      }
+
+      const sid = studentInfo ? studentInfo.studentId : (savedIdentity ? savedIdentity.studentId : 'guest');
+      const authorName = studentInfo ? studentInfo.fullName : (savedIdentity ? savedIdentity.fullName : 'Student');
+      const isAnonymous = anonCheck ? anonCheck.checked : false;
+
+      const payload = {
+        courseId: activePortalCourseId,
+        questionId: qid,
+        studentId: sid,
+        authorName,
+        text,
+        isAnonymous
+      };
+
+      if (socket && socket.connected) {
+        socket.emit('course_qa_add_reply', payload);
+      } else {
+        await fetch(`/api/course/${encodeURIComponent(activePortalCourseId)}/qa/${encodeURIComponent(qid)}/reply`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        fetchCourseForumQA(activePortalCourseId, sid);
+      }
+
+      if (input) input.value = '';
+    });
+  });
+}
+
+async function submitPortalQuestion() {
+  const input = document.getElementById('portalQuestionInput');
+  const anonCheck = document.getElementById('portalAnonCheckbox');
+  if (!input || !activePortalCourseId) return;
+
+  const text = input.value.trim();
+  if (!text) {
+    input.focus();
+    return;
+  }
+
+  const sid = studentInfo ? studentInfo.studentId : (savedIdentity ? savedIdentity.studentId : 'guest');
+  const authorName = studentInfo ? studentInfo.fullName : (savedIdentity ? savedIdentity.fullName : 'Student');
+  const isAnonymous = anonCheck ? anonCheck.checked : false;
+
+  const payload = {
+    courseId: activePortalCourseId,
+    studentId: sid,
+    authorName,
+    text,
+    isAnonymous
+  };
+
+  if (socket && socket.connected) {
+    socket.emit('course_qa_submit', payload);
+  } else {
+    await fetch(`/api/course/${encodeURIComponent(activePortalCourseId)}/qa`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    fetchCourseForumQA(activePortalCourseId, sid);
+  }
+
+  input.value = '';
+}
+
+function setupStudentCoursePortalListeners() {
+  const backBtn = document.getElementById('portalBackBtn');
+  if (backBtn) {
+    backBtn.addEventListener('click', () => {
+      showStudentHub(studentInfo || savedIdentity || {});
+    });
+  }
+
+  const forumTabBtn = document.getElementById('portalTabForumBtn');
+  const attTabBtn = document.getElementById('portalTabAttendanceBtn');
+  if (forumTabBtn) forumTabBtn.addEventListener('click', () => switchPortalTab('forum'));
+  if (attTabBtn) attTabBtn.addEventListener('click', () => switchPortalTab('attendance'));
+
+  const submitBtn = document.getElementById('portalSubmitQuestionBtn');
+  if (submitBtn) {
+    submitBtn.addEventListener('click', submitPortalQuestion);
+  }
+
+  const questionInput = document.getElementById('portalQuestionInput');
+  if (questionInput) {
+    questionInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        submitPortalQuestion();
+      }
+    });
+  }
 }

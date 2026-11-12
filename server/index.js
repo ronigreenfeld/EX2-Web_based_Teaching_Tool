@@ -7,6 +7,9 @@ const path = require('path');
 const SessionCoordinator = require('./sessionCoordinator');
 const RollingBufferManager = require('./rollingBuffer');
 const AcousticComparator = require('./acousticComparator');
+const QAManager = require('./qaManager');
+const PollEngine = require('./pollEngine');
+const paceMeter = require('./paceMeter');
 
 const app = express();
 const server = http.createServer(app);
@@ -23,6 +26,9 @@ app.use(express.static(path.join(__dirname, '../public')));
 // Subsystems
 const coordinator = new SessionCoordinator();
 const comparator = new AcousticComparator({ cosineThreshold: 0.65, peakOverlapThreshold: 0.60 });
+const qaManager = new QAManager();
+const pollEngine = new PollEngine();
+const activePollTimers = new Map(); // pin -> timerId
 const buffers = new Map(); // pin -> RollingBufferManager
 const activeCheckpointTimers = new Map(); // pin -> timerId
 
@@ -32,6 +38,28 @@ function getBuffer(pin) {
     buffers.set(pin, new RollingBufferManager(45));
   }
   return buffers.get(pin);
+}
+
+// Helpers to broadcast Q&A changes across both live sessions and 24/7 course forums
+function broadcastQaUpdate(pin) {
+  const allQuestions = qaManager.getQuestions(pin);
+  io.to(`session_${pin}`).emit('qa_updated', allQuestions);
+  const session = coordinator.getSessionByPin(pin);
+  if (session && session.courseId) {
+    io.to(`course_${session.courseId}`).emit('course_qa_updated', allQuestions);
+    io.to(`course_${session.courseId}`).emit('qa_updated', allQuestions);
+  }
+}
+
+function broadcastCourseQaUpdate(courseId) {
+  const allQuestions = qaManager.getQuestions(courseId);
+  io.to(`course_${courseId}`).emit('course_qa_updated', allQuestions);
+  io.to(`course_${courseId}`).emit('qa_updated', allQuestions);
+  for (const session of coordinator.sessions.values()) {
+    if (session.courseId === courseId) {
+      io.to(`session_${session.pin}`).emit('qa_updated', allQuestions);
+    }
+  }
 }
 
 // REST API Endpoints
@@ -57,6 +85,61 @@ app.get('/api/student/:studentId/courses', (req, res) => {
   });
 });
 
+// 3b. Student Course Personal Attendance History (24/7 Asynchronous access)
+app.get('/api/student/:studentId/course/:courseId/attendance', (req, res) => {
+  const record = coordinator.getStudentCourseAttendance(req.params.courseId, req.params.studentId);
+  if (!record) {
+    return res.status(404).json({ error: 'Course or student record not found' });
+  }
+  res.json({ success: true, record });
+});
+
+// 3c. Course Forum Q&A (24/7 Asynchronous access outside of live session)
+app.get('/api/course/:courseId/qa', (req, res) => {
+  const { courseId } = req.params;
+  const questions = qaManager.getQuestions(courseId, {
+    includeDismissed: req.query.includeDismissed === 'true',
+    currentStudentId: req.query.studentId
+  });
+  res.json({ success: true, questions });
+});
+
+app.post('/api/course/:courseId/qa', (req, res) => {
+  try {
+    const { courseId } = req.params;
+    const { studentId, authorName, text, isAnonymous } = req.body;
+    const question = qaManager.addQuestion({ courseId, studentId, authorName, text, isAnonymous });
+    broadcastCourseQaUpdate(courseId);
+    res.json({ success: true, question });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/course/:courseId/qa/:questionId/reply', (req, res) => {
+  try {
+    const { courseId, questionId } = req.params;
+    const { studentId, authorName, text, isAnonymous } = req.body;
+    const updatedQuestion = qaManager.addReply({ courseId, questionId, studentId, authorName, text, isAnonymous });
+    broadcastCourseQaUpdate(courseId);
+    res.json({ success: true, question: updatedQuestion });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/course/:courseId/qa/:questionId/upvote', (req, res) => {
+  try {
+    const { courseId, questionId } = req.params;
+    const { studentId } = req.body;
+    const result = qaManager.toggleUpvote({ courseId, questionId, voterId: studentId });
+    broadcastCourseQaUpdate(courseId);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 // 4. NTP Time Sync
 app.get('/api/time', (req, res) => {
   res.json({ serverTime: Date.now() });
@@ -73,6 +156,7 @@ app.post('/api/session/create', (req, res) => {
     sampleCount: sampleCount !== undefined ? sampleCount : 1,
     lessonNumber: lessonNumber || 4
   });
+  qaManager.bindPinToCourse(session.pin, session.courseId);
   getBuffer(session.pin);
   res.json({
     success: true,
@@ -117,6 +201,7 @@ app.post('/api/session/:pin/load-course', (req, res) => {
   const { courseId, customStudents } = req.body;
   const updated = coordinator.loadCourseRoster(pin, customStudents || courseId);
   if (!updated) return res.status(404).json({ error: 'Session not found' });
+  qaManager.bindPinToCourse(pin, updated.courseId);
 
   io.to(`session_${pin}`).emit('roster_updated', coordinator.getRosterArray(pin));
   io.to(`session_${pin}`).emit('course_updated', {
@@ -384,6 +469,134 @@ app.get('/api/course/:courseId/export-master', (req, res) => {
   res.send(csv);
 });
 
+// 19. Q&A Backchannel REST Endpoints
+app.get('/api/session/:pin/qa', (req, res) => {
+  const pin = req.params.pin;
+  const questions = qaManager.getQuestions(pin, {
+    includeDismissed: req.query.includeDismissed === 'true',
+    currentStudentId: req.query.studentId
+  });
+  res.json({ questions });
+});
+
+app.post('/api/session/:pin/qa', (req, res) => {
+  try {
+    const pin = req.params.pin;
+    const { studentId, authorName, text, isAnonymous } = req.body;
+    const question = qaManager.addQuestion({ pin, studentId, authorName, text, isAnonymous });
+    broadcastQaUpdate(pin);
+    res.json({ success: true, question });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/session/:pin/qa/:questionId/upvote', (req, res) => {
+  try {
+    const { pin, questionId } = req.params;
+    const { studentId } = req.body;
+    const result = qaManager.toggleUpvote({ pin, questionId, voterId: studentId });
+    broadcastQaUpdate(pin);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/session/:pin/qa/:questionId/moderate', (req, res) => {
+  try {
+    const { pin, questionId } = req.params;
+    const { action } = req.body;
+    const result = qaManager.moderateQuestion({ pin, questionId, action });
+    broadcastQaUpdate(pin);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/session/:pin/qa/:questionId/reply', (req, res) => {
+  try {
+    const { pin, questionId } = req.params;
+    const { studentId, authorName, text, isAnonymous } = req.body;
+    const updatedQuestion = qaManager.addReply({ pin, questionId, studentId, authorName, text, isAnonymous });
+    broadcastQaUpdate(pin);
+    res.json({ success: true, question: updatedQuestion });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// 20. In-Situ Micro-Polls & Quizzes REST Endpoints
+app.get('/api/session/:pin/poll', (req, res) => {
+  const state = pollEngine.getPollState(req.params.pin, req.query.studentId);
+  res.json({ poll: state });
+});
+
+app.post('/api/session/:pin/poll', (req, res) => {
+  try {
+    const { pin } = req.params;
+    const { questionText, type, options, ttlSeconds, correctAnswer } = req.body;
+    const pollState = pollEngine.createPoll({ pin, questionText, type, options, ttlSeconds: ttlSeconds || 30, correctAnswer });
+
+    if (activePollTimers.has(pin)) {
+      clearTimeout(activePollTimers.get(pin));
+    }
+    const timerId = setTimeout(() => {
+      const finalState = pollEngine.closePoll(pin);
+      io.to(`session_${pin}`).emit('poll_closed', finalState);
+      activePollTimers.delete(pin);
+    }, (ttlSeconds || 30) * 1000);
+    activePollTimers.set(pin, timerId);
+
+    io.to(`session_${pin}`).emit('poll_started', pollState);
+    res.json({ success: true, poll: pollState });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/session/:pin/poll/vote', (req, res) => {
+  try {
+    const { pin } = req.params;
+    const { studentId, answer } = req.body;
+    const result = pollEngine.submitVote({ pin, voterId: studentId, answer });
+    io.to(`session_${pin}`).emit('poll_updated', result.pollState);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/session/:pin/poll/close', (req, res) => {
+  const { pin } = req.params;
+  if (activePollTimers.has(pin)) {
+    clearTimeout(activePollTimers.get(pin));
+    activePollTimers.delete(pin);
+  }
+  const finalState = pollEngine.closePoll(pin);
+  io.to(`session_${pin}`).emit('poll_closed', finalState);
+  res.json({ success: true, poll: finalState });
+});
+
+// 21. Silent Comprehension & Pace Meter REST Endpoints (FR-14)
+app.get('/api/session/:pin/pace', (req, res) => {
+  const summary = paceMeter.getPaceSummary(req.params.pin);
+  res.json({ success: true, pace: summary });
+});
+
+app.post('/api/session/:pin/pace', (req, res) => {
+  try {
+    const { pin } = req.params;
+    const { sentiment, voterId } = req.body;
+    const summary = paceMeter.recordFeedback({ pin, voterId, sentiment });
+    io.to(`session_${pin}`).emit('pace_updated', summary);
+    res.json({ success: true, pace: summary });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 // WebSocket Real-time Gateway
 io.on('connection', (socket) => {
   socket.on('join_session', ({ pin, role, studentId }) => {
@@ -391,6 +604,134 @@ io.on('connection', (socket) => {
     if (role === 'lecturer') {
       const buffer = getBuffer(pin);
       buffer.start();
+      // Deliver initial pace gauge state to lecturer
+      socket.emit('pace_updated', paceMeter.getPaceSummary(pin));
+    }
+    // Deliver initial Q&A state to joined client
+    socket.emit('qa_updated', qaManager.getQuestions(pin, { currentStudentId: studentId }));
+
+    // Deliver active poll state if open
+    const activePoll = pollEngine.getPollState(pin, studentId);
+    if (activePoll && activePoll.isActive) {
+      socket.emit('poll_started', activePoll);
+    }
+  });
+
+  socket.on('poll_create', ({ pin, questionText, type, options, ttlSeconds = 30, correctAnswer }) => {
+    try {
+      const pollState = pollEngine.createPoll({ pin, questionText, type, options, ttlSeconds, correctAnswer });
+      if (activePollTimers.has(pin)) {
+        clearTimeout(activePollTimers.get(pin));
+      }
+      const timerId = setTimeout(() => {
+        const finalState = pollEngine.closePoll(pin);
+        io.to(`session_${pin}`).emit('poll_closed', finalState);
+        activePollTimers.delete(pin);
+      }, ttlSeconds * 1000);
+      activePollTimers.set(pin, timerId);
+
+      io.to(`session_${pin}`).emit('poll_started', pollState);
+    } catch (err) {
+      socket.emit('poll_error', { message: err.message });
+    }
+  });
+
+  socket.on('poll_vote', ({ pin, studentId, answer }) => {
+    try {
+      const result = pollEngine.submitVote({ pin, voterId: studentId, answer });
+      io.to(`session_${pin}`).emit('poll_updated', result.pollState);
+    } catch (err) {
+      socket.emit('poll_error', { message: err.message });
+    }
+  });
+
+  socket.on('poll_close', ({ pin }) => {
+    if (activePollTimers.has(pin)) {
+      clearTimeout(activePollTimers.get(pin));
+      activePollTimers.delete(pin);
+    }
+    const finalState = pollEngine.closePoll(pin);
+    io.to(`session_${pin}`).emit('poll_closed', finalState);
+  });
+
+  socket.on('qa_submit_question', ({ pin, studentId, authorName, text, isAnonymous }) => {
+    try {
+      qaManager.addQuestion({ pin, studentId, authorName, text, isAnonymous });
+      broadcastQaUpdate(pin);
+    } catch (err) {
+      socket.emit('qa_error', { message: err.message });
+    }
+  });
+
+  socket.on('qa_add_reply', ({ pin, questionId, studentId, authorName, text, isAnonymous }) => {
+    try {
+      qaManager.addReply({ pin, questionId, studentId, authorName, text, isAnonymous });
+      broadcastQaUpdate(pin);
+    } catch (err) {
+      socket.emit('qa_error', { message: err.message });
+    }
+  });
+
+  socket.on('qa_toggle_upvote', ({ pin, questionId, studentId }) => {
+    try {
+      qaManager.toggleUpvote({ pin, questionId, voterId: studentId });
+      broadcastQaUpdate(pin);
+    } catch (err) {
+      socket.emit('qa_error', { message: err.message });
+    }
+  });
+
+  socket.on('qa_moderate', ({ pin, questionId, action }) => {
+    try {
+      qaManager.moderateQuestion({ pin, questionId, action });
+      broadcastQaUpdate(pin);
+    } catch (err) {
+      socket.emit('qa_error', { message: err.message });
+    }
+  });
+
+  // Course Forum Asynchronous Sockets (24/7 Access outside of lecture hours)
+  socket.on('join_course_forum', ({ courseId, studentId }) => {
+    if (!courseId) return;
+    socket.join(`course_${courseId}`);
+    const questions = qaManager.getQuestions(courseId, { currentStudentId: studentId });
+    socket.emit('course_qa_updated', questions);
+    socket.emit('qa_updated', questions);
+  });
+
+  socket.on('course_qa_submit', ({ courseId, studentId, authorName, text, isAnonymous }) => {
+    try {
+      qaManager.addQuestion({ courseId, studentId, authorName, text, isAnonymous });
+      broadcastCourseQaUpdate(courseId);
+    } catch (err) {
+      socket.emit('qa_error', { message: err.message });
+    }
+  });
+
+  socket.on('course_qa_add_reply', ({ courseId, questionId, studentId, authorName, text, isAnonymous }) => {
+    try {
+      qaManager.addReply({ courseId, questionId, studentId, authorName, text, isAnonymous });
+      broadcastCourseQaUpdate(courseId);
+    } catch (err) {
+      socket.emit('qa_error', { message: err.message });
+    }
+  });
+
+  socket.on('course_qa_toggle_upvote', ({ courseId, questionId, studentId }) => {
+    try {
+      qaManager.toggleUpvote({ courseId, questionId, voterId: studentId });
+      broadcastCourseQaUpdate(courseId);
+    } catch (err) {
+      socket.emit('qa_error', { message: err.message });
+    }
+  });
+
+  socket.on('pace_feedback', ({ pin, voterId, sentiment }) => {
+    try {
+      const summary = paceMeter.recordFeedback({ pin, voterId, sentiment });
+      io.to(`session_${pin}`).emit('pace_updated', summary);
+    } catch (err) {
+      socket.emit('pace_error', { message: err.message });
     }
   });
 

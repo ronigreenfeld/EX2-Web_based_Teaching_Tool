@@ -9,6 +9,8 @@
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <!-- QRCode.js -->
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <!-- Chart.js for real-time live poll & quiz distribution charts -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <!-- Socket.io -->
   <script src="/socket.io/socket.io.js"></script>
 </head>
@@ -77,6 +79,11 @@
           ⏱️ Trigger Attendance Check (45s)
         </button>
 
+        <!-- In-Situ Micro-Poll / Quiz Button -->
+        <button id="openPollModalBtn" class="btn btn-primary btn-large" style="background: var(--accent-cyan); border-color: var(--accent-cyan);">
+          📊 Launch In-Situ Poll
+        </button>
+
         <!-- Stop Checkpoint Midway Button (Point 1 & 4) -->
         <button id="stopCheckpointBtn" class="btn btn-danger btn-large" style="display: none;">
           🛑 Stop Checkpoint Now
@@ -108,19 +115,19 @@
     <div class="stats-ribbon">
       <div class="stat-card">
         <span id="statEnrolled" class="stat-value text-cyan">12</span>
-        <span class="stat-label">Enrolled Students (רשומים)</span>
+        <span class="stat-label">Enrolled Students</span>
       </div>
       <div class="stat-card">
         <span id="statPresent" class="stat-value text-emerald">0</span>
-        <span class="stat-label">Present (נוכחים)</span>
+        <span class="stat-label">Present</span>
       </div>
       <div class="stat-card">
         <span id="statLate" class="stat-value" style="color: var(--accent-yellow);">0</span>
-        <span class="stat-label">Late (מאחרים)</span>
+        <span class="stat-label">Late</span>
       </div>
       <div class="stat-card">
         <span id="statAbsent" class="stat-value text-red">12</span>
-        <span class="stat-label">Absent (נעדרים)</span>
+        <span class="stat-label">Absent</span>
       </div>
       <div class="stat-card">
         <span id="statRate" class="stat-value text-gradient">0%</span>
@@ -140,6 +147,194 @@
         <button id="returnToLiveLessonBtn" class="btn btn-primary" style="font-size: 0.8rem; padding: 0.4rem 0.8rem;">
           Return to Live Session ➔
         </button>
+      </div>
+    </div>
+
+    <!-- Poll / Quiz Launcher Modal (Popup) -->
+    <div id="pollLauncherModal" style="display: none; position: fixed; inset: 0; background: rgba(28, 25, 23, 0.65); backdrop-filter: blur(8px); z-index: 1000; align-items: flex-start; justify-content: center; padding: 1.5rem 1rem; overflow-y: auto;">
+      <div class="glass-card" style="width: 100%; max-width: 520px; max-height: calc(100vh - 3rem); overflow-y: auto; border-color: var(--accent-cyan); box-shadow: var(--shadow-elevated); padding: 1.25rem 1.4rem; background: var(--bg-primary); margin: auto;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; border-bottom: 1px solid var(--border-color); padding-bottom: 0.5rem;">
+          <div style="display: flex; align-items: center; gap: 0.5rem;">
+            <span style="font-size: 1.2rem;">📊</span>
+            <h2 style="font-size: 1.15rem; margin: 0; color: var(--accent-cyan);">Create In-Situ Micro-Poll / Quiz</h2>
+          </div>
+          <button id="closePollModalBtn" type="button" class="btn btn-outline" style="padding: 0.2rem 0.5rem; font-size: 0.8rem;">✕</button>
+        </div>
+
+        <form id="pollLauncherForm">
+          <!-- Question Type Tabs -->
+          <div style="margin-bottom: 0.9rem;">
+            <label class="form-label" style="font-size: 0.8rem;">Poll Format</label>
+            <div style="display: flex; gap: 0.35rem; margin-top: 0.25rem;">
+              <button type="button" class="btn btn-primary poll-type-btn active" data-type="multiple_choice" style="flex: 1; font-size: 0.75rem; padding: 0.4rem;">
+                A/B/C/D Multi-Choice
+              </button>
+              <button type="button" class="btn btn-outline poll-type-btn" data-type="boolean" style="flex: 1; font-size: 0.75rem; padding: 0.4rem;">
+                True / False
+              </button>
+              <button type="button" class="btn btn-outline poll-type-btn" data-type="word_cloud" style="flex: 1; font-size: 0.75rem; padding: 0.4rem;">
+                ☁️ Word Cloud
+              </button>
+            </div>
+          </div>
+
+          <!-- Question Text -->
+          <div class="form-group" style="margin-bottom: 0.8rem;">
+            <label class="form-label" style="font-size: 0.8rem;">Question / Prompt for Students</label>
+            <input type="text" id="pollQuestionInput" class="form-input" placeholder="e.g. What is the average-case complexity of Quicksort?" value="What is the average-case complexity of Quicksort?" required style="font-size: 0.9rem; padding: 0.5rem 0.7rem;">
+          </div>
+
+          <!-- Options Container (for Multiple Choice) -->
+          <div id="pollOptionsConfigContainer" style="margin-bottom: 0.8rem;">
+            <label class="form-label" style="font-size: 0.8rem;">Answer Options</label>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem; margin-top: 0.25rem;">
+              <input type="text" class="form-input poll-option-input" value="O(N log N)" placeholder="Option A" required style="font-size: 0.85rem; padding: 0.4rem 0.6rem;">
+              <input type="text" class="form-input poll-option-input" value="O(N^2)" placeholder="Option B" required style="font-size: 0.85rem; padding: 0.4rem 0.6rem;">
+              <input type="text" class="form-input poll-option-input" value="O(N)" placeholder="Option C" style="font-size: 0.85rem; padding: 0.4rem 0.6rem;">
+              <input type="text" class="form-input poll-option-input" value="O(log N)" placeholder="Option D" style="font-size: 0.85rem; padding: 0.4rem 0.6rem;">
+            </div>
+          </div>
+
+          <!-- Correct Answer Selector (Optional) -->
+          <div id="pollCorrectAnswerContainer" style="margin-bottom: 0.9rem;">
+            <label class="form-label" style="font-size: 0.8rem;">Correct Answer (Optional for graded quiz)</label>
+            <select id="pollCorrectAnswerSelect" class="form-input" style="font-size: 0.85rem; padding: 0.45rem;">
+              <option value="">None (Unscored Survey)</option>
+              <option value="O(N log N)" selected>Option 1 (O(N log N))</option>
+              <option value="O(N^2)">Option 2 (O(N^2))</option>
+              <option value="O(N)">Option 3 (O(N))</option>
+              <option value="O(log N)">Option 4 (O(log N))</option>
+            </select>
+          </div>
+
+          <!-- Timer Selection Dropdown (15s, 30s, 45s, 60s, 75s, 90s) -->
+          <div style="margin-bottom: 1.2rem;">
+            <label class="form-label" style="font-size: 0.8rem;">Poll Duration</label>
+            <select id="pollTTLSelect" class="form-input" style="font-size: 0.88rem; padding: 0.45rem 0.7rem; font-weight: 700;">
+              <option value="15">⏱️ 15 Seconds (Rapid Pop-Quiz)</option>
+              <option value="30" selected>⏱️ 30 Seconds (Standard Check)</option>
+              <option value="45">⏱️ 45 Seconds (Concept Question)</option>
+              <option value="60">⏱️ 60 Seconds (1 Minute)</option>
+              <option value="75">⏱️ 75 Seconds (1 Min 15 Sec)</option>
+              <option value="90">⏱️ 90 Seconds (1.5 Minutes)</option>
+            </select>
+          </div>
+
+          <!-- Dual Action Buttons: Broadcast Now vs Save to Bank -->
+          <div style="display: flex; gap: 0.6rem;">
+            <button type="submit" id="broadcastPollNowBtn" class="btn btn-primary" style="flex: 1.2; padding: 0.65rem; font-size: 0.9rem; font-weight: 700; background: var(--accent-cyan); border-color: var(--accent-cyan);">
+              🚀 Broadcast Now
+            </button>
+            <button type="button" id="savePollToBankBtn" class="btn btn-outline" style="flex: 1; padding: 0.65rem; font-size: 0.9rem; font-weight: 700; border-color: var(--accent-emerald); color: var(--accent-emerald);">
+              💾 Save to Bank
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Active In-Situ Poll Real-Time Monitor Card -->
+    <div id="activePollCard" class="glass-card" style="display: none; margin-bottom: 2rem; border-color: var(--accent-cyan); background: var(--bg-primary); animation: slide-up 0.25s ease;">
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1rem; border-bottom: 1px solid var(--border-color); padding-bottom: 0.8rem; flex-wrap: wrap; gap: 0.8rem;">
+        <div>
+          <div style="display: flex; align-items: center; gap: 0.6rem;">
+            <span class="badge-status badge-present" id="activePollTypeBadge" style="font-size: 0.75rem;">📊 In-Situ Micro-Poll</span>
+            <span id="activePollStatusPulse" class="badge-status badge-present" style="font-size: 0.7rem; background: var(--accent-cyan-light); color: var(--accent-cyan);">● Accepting Votes</span>
+          </div>
+          <h2 id="activePollQuestionTitle" style="font-size: 1.3rem; margin: 0.4rem 0 0 0; color: var(--text-main);">
+            Question Title
+          </h2>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 1rem;">
+          <div style="text-align: right;">
+            <div style="font-size: 0.75rem; color: var(--text-muted);">Remaining Time:</div>
+            <div id="activePollTimerDisplay" style="font-size: 1.4rem; font-weight: 800; font-family: var(--font-mono); color: var(--accent-red);">00:30</div>
+          </div>
+          <div style="text-align: right;">
+            <div style="font-size: 0.75rem; color: var(--text-muted);">Total Votes:</div>
+            <div id="activePollVotesDisplay" style="font-size: 1.4rem; font-weight: 800; font-family: var(--font-mono); color: var(--accent-emerald);">0</div>
+          </div>
+          <button id="stopPollEarlyBtn" class="btn btn-outline" style="border-color: var(--accent-red); color: var(--accent-red); font-size: 0.8rem; padding: 0.45rem 0.8rem;">
+            🛑 Stop Poll Now
+          </button>
+          <button id="dismissPollCardBtn" class="btn btn-outline" style="display: none; font-size: 0.8rem; padding: 0.45rem 0.8rem;">
+            ✕ Dismiss
+          </button>
+        </div>
+      </div>
+
+      <!-- Live Chart Container (Chart.js) -->
+      <div id="pollChartWrapper" style="position: relative; width: 100%; max-height: 250px; height: 250px; margin-bottom: 0.8rem;">
+        <canvas id="pollChartCanvas"></canvas>
+      </div>
+
+      <!-- Word Cloud Container (if Word Cloud mode) -->
+      <div id="pollWordCloudWrapper" style="display: none; padding: 1.5rem; text-align: center;">
+        <div id="pollWordCloudPills" style="display: flex; flex-wrap: wrap; justify-content: center; gap: 0.8rem; align-items: center;">
+          <!-- Dynamically populated word pills -->
+        </div>
+      </div>
+
+      <!-- Poll Outcome / Correct Answer Callout -->
+      <div id="pollCorrectAnswerBanner" style="display: none; background: var(--accent-emerald-light); border: 1px solid rgba(21, 128, 61, 0.3); border-radius: var(--radius-sm); padding: 0.7rem 1rem; font-size: 0.9rem; color: var(--accent-emerald); font-weight: 700;">
+        🎯 Official Correct Answer: <span id="pollCorrectAnswerText">--</span>
+      </div>
+    </div>
+
+    <!-- Prepared Question Bank Panel -->
+    <div id="questionBankCard" class="glass-card" style="margin-bottom: 2rem; border-color: rgba(2, 132, 199, 0.25);">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.8rem; border-bottom: 1px solid var(--border-color); padding-bottom: 0.6rem; flex-wrap: wrap; gap: 0.6rem;">
+        <div style="display: flex; align-items: center; gap: 0.5rem;">
+          <span style="font-size: 1.3rem;">📚</span>
+          <div>
+            <h3 style="font-size: 1.15rem; margin: 0; color: var(--accent-cyan);">
+              Prepared Question Bank (<span id="questionBankCount" class="text-emerald">3</span>)
+            </h3>
+            <span class="text-subtle" style="font-size: 0.75rem;">One-click broadcast during lecture • Pre-drafted polls & quizzes</span>
+          </div>
+        </div>
+
+        <div style="display: flex; gap: 0.4rem; align-items: center;">
+          <button id="bankCreateNewBtn" class="btn btn-primary" style="font-size: 0.78rem; padding: 0.35rem 0.75rem; background: var(--accent-cyan); border-color: var(--accent-cyan);">
+            ➕ Create New Question
+          </button>
+          <button id="toggleBankListBtn" class="btn btn-outline" style="font-size: 0.75rem; padding: 0.35rem 0.65rem;">
+            Collapse ▴
+          </button>
+        </div>
+      </div>
+
+      <div id="questionBankList" style="display: flex; flex-direction: column; gap: 0.65rem;">
+        <!-- Populated with saved questions & templates -->
+      </div>
+    </div>
+
+    <!-- Launched Questions History Panel (Point 2) -->
+    <div id="launchedQuestionsCard" class="glass-card" style="margin-bottom: 2rem; border-color: rgba(21, 128, 61, 0.25);">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.8rem; border-bottom: 1px solid var(--border-color); padding-bottom: 0.6rem; flex-wrap: wrap; gap: 0.6rem;">
+        <div style="display: flex; align-items: center; gap: 0.5rem;">
+          <span style="font-size: 1.3rem;">🚀</span>
+          <div>
+            <h3 style="font-size: 1.15rem; margin: 0; color: var(--accent-emerald);">
+              Launched Questions History (<span id="launchedQuestionsCount" class="text-emerald">0</span>)
+            </h3>
+            <span class="text-subtle" style="font-size: 0.75rem;">Archive of questions broadcasted during class • One-click re-broadcast or restore to bank</span>
+          </div>
+        </div>
+
+        <div style="display: flex; gap: 0.4rem; align-items: center;">
+          <button id="clearLaunchedHistoryBtn" class="btn btn-outline" style="font-size: 0.75rem; padding: 0.35rem 0.65rem; color: var(--accent-red); border-color: rgba(220, 38, 38, 0.25);">
+            🧹 Clear History
+          </button>
+          <button id="toggleLaunchedListBtn" class="btn btn-outline" style="font-size: 0.75rem; padding: 0.35rem 0.65rem;">
+            Collapse ▴
+          </button>
+        </div>
+      </div>
+
+      <div id="launchedQuestionsList" style="display: flex; flex-direction: column; gap: 0.65rem;">
+        <!-- Populated with broadcasted questions -->
       </div>
     </div>
 
@@ -249,6 +444,83 @@
         <span class="text-subtle" style="font-size: 0.75rem;">Scan to Join Session</span>
       </div>
 
+    </div>
+
+    <!-- Silent Comprehension & Pace Meter (Strictly Lecturer Dashboard - FR-14) -->
+    <div class="glass-card" style="margin-bottom: 2rem; border-color: rgba(2, 132, 199, 0.3); background: var(--bg-primary);">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.8rem; flex-wrap: wrap; gap: 0.8rem;">
+        <div style="display: flex; align-items: center; gap: 0.6rem;">
+          <span style="font-size: 1.4rem;">⚡</span>
+          <div>
+            <h2 style="font-size: 1.25rem; margin: 0; color: var(--accent-cyan);">
+              Silent Comprehension & Pace Gauge
+            </h2>
+            <span class="text-subtle" style="font-size: 0.78rem;">
+              Anonymous 5-minute rolling decay window • Visible strictly to lecturer
+            </span>
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 0.8rem;">
+          <span id="paceRecommendedBadge" class="badge-status badge-present" style="font-size: 0.8rem; padding: 0.35rem 0.75rem; font-weight: 700;">
+            ✓ Pace Is Great
+          </span>
+          <span class="text-subtle" style="font-size: 0.75rem;">
+            Last 5m: <strong id="paceTotalCount" class="text-cyan">0</strong> feedbacks
+          </span>
+        </div>
+      </div>
+
+      <!-- Multi-Segment Visual Progress Bar -->
+      <div style="width: 100%; height: 14px; background: var(--bg-secondary); border-radius: 999px; overflow: hidden; display: flex; margin-bottom: 0.75rem; border: 1px solid var(--border-color);">
+        <div id="paceBarGood" style="width: 100%; height: 100%; background: var(--accent-emerald); transition: width 0.4s ease;" title="Good Pace"></div>
+        <div id="paceBarFast" style="width: 0%; height: 100%; background: var(--accent-yellow); transition: width 0.4s ease;" title="Too Fast"></div>
+        <div id="paceBarConfused" style="width: 0%; height: 100%; background: var(--accent-red); transition: width 0.4s ease;" title="Confused"></div>
+      </div>
+
+      <!-- Legend & Statistics Breakdown -->
+      <div style="display: flex; justify-content: space-between; font-size: 0.82rem; font-family: var(--font-mono); flex-wrap: wrap; gap: 0.5rem;">
+        <span style="display: flex; align-items: center; gap: 0.35rem;">
+          <span style="width: 10px; height: 10px; border-radius: 2px; background: var(--accent-emerald); display: inline-block;"></span>
+          <span>👍 Good Pace: <strong id="pacePctGood" class="text-emerald">100%</strong> (<span id="paceCountGood">0</span>)</span>
+        </span>
+        <span style="display: flex; align-items: center; gap: 0.35rem;">
+          <span style="width: 10px; height: 10px; border-radius: 2px; background: var(--accent-yellow); display: inline-block;"></span>
+          <span>⚡ Too Fast: <strong id="pacePctFast" style="color: var(--accent-yellow);">0%</strong> (<span id="paceCountFast">0</span>)</span>
+        </span>
+        <span style="display: flex; align-items: center; gap: 0.35rem;">
+          <span style="width: 10px; height: 10px; border-radius: 2px; background: var(--accent-red); display: inline-block;"></span>
+          <span>🤔 Confused: <strong id="pacePctConfused" class="text-red">0%</strong> (<span id="paceCountConfused">0</span>)</span>
+        </span>
+      </div>
+    </div>
+
+    <!-- Live Q&A Backchannel & Moderation Panel -->
+    <div class="glass-card" style="margin-bottom: 2rem; border-color: rgba(2, 132, 199, 0.3);">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.8rem; border-bottom: 1px solid var(--border-color); padding-bottom: 0.6rem;">
+        <div style="display: flex; align-items: center; gap: 0.6rem;">
+          <span style="font-size: 1.4rem;">💬</span>
+          <div>
+            <h2 style="font-size: 1.25rem; margin: 0; color: var(--accent-cyan);">
+              Live Q&A Backchannel (<span id="lecturerQACount" class="text-emerald">0</span> Questions)
+            </h2>
+            <span class="text-subtle" style="font-size: 0.78rem;">Ranked dynamically by student likes 👍 • Real-time classroom backchannel</span>
+          </div>
+        </div>
+
+        <div style="display: flex; gap: 0.5rem; align-items: center;">
+          <span class="badge-status badge-present" style="font-size: 0.7rem;">● Live Q&A Sync Active</span>
+          <button id="qaClearDismissedBtn" class="btn btn-outline" style="font-size: 0.75rem; padding: 0.35rem 0.7rem;" title="Hide dismissed questions">
+            🧹 Clean Answered
+          </button>
+        </div>
+      </div>
+
+      <div id="lecturerQAList" style="display: flex; flex-direction: column; gap: 0.75rem; max-height: 380px; overflow-y: auto;">
+        <div class="text-muted" style="text-align: center; padding: 1.8rem; font-size: 0.9rem;">
+          No student questions submitted yet. Active questions with upvotes will appear here in real time.
+        </div>
+      </div>
     </div>
 
     <!-- Live Roster Table Card -->

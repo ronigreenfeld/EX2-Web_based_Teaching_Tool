@@ -66,9 +66,31 @@ function initSocket() {
   socket.on('course_updated', (courseData) => {
     applyCourseHeader(courseData);
   });
+
+  socket.on('qa_updated', (questions) => {
+    renderLecturerQA(questions);
+  });
+
+  socket.on('poll_started', (poll) => {
+    onPollStarted(poll);
+  });
+
+  socket.on('poll_updated', (poll) => {
+    onPollUpdated(poll);
+  });
+
+  socket.on('poll_closed', (poll) => {
+    onPollClosed(poll);
+  });
+
+  socket.on('pace_updated', (paceData) => {
+    renderLecturerPaceGauge(paceData);
+  });
 }
 
 function setupEventListeners() {
+  setupPollListeners();
+
   // 1. Checkpoint Trigger Button
   const triggerBtn = document.getElementById('triggerCheckpointBtn');
   if (triggerBtn) {
@@ -96,6 +118,16 @@ function setupEventListeners() {
   const exportMasterBtn = document.getElementById('exportMasterMatrixBtn');
   if (exportMasterBtn) {
     exportMasterBtn.addEventListener('click', exportMasterMatrixSpreadsheet);
+  }
+
+  // Q&A Clear Answered Toggle
+  const cleanQABtn = document.getElementById('qaClearDismissedBtn');
+  if (cleanQABtn) {
+    cleanQABtn.addEventListener('click', () => {
+      hideAnswered = !hideAnswered;
+      cleanQABtn.textContent = hideAnswered ? '👁️ Show All' : '🧹 Clean Answered';
+      renderLecturerQA(currentQuestions);
+    });
   }
 
   // 5. Microphone is 100% automated upon triggering checkpoints (No manual toggle needed)
@@ -590,6 +622,12 @@ async function refreshSessionData() {
     currentRoster = data.roster || [];
     renderRoster();
     updateStatsRibbon();
+
+    // Fetch live pace gauge
+    fetch(`/api/session/${currentPin}/pace`)
+      .then(r => r.json())
+      .then(d => { if (d && d.pace) renderLecturerPaceGauge(d.pace); })
+      .catch(() => {});
   } catch (err) {
     console.error('Data refresh error:', err);
   }
@@ -699,9 +737,9 @@ function renderRoster() {
       <td>
         <!-- Point 3: Granular Interactive Status Dropdown -->
         <select class="course-select" style="padding: 0.25rem 0.6rem; font-size: 0.8rem; border-radius: 6px;" onchange="updateStudentStatusInline('${student.studentId}', this.value)">
-          <option value="PRESENT" ${student.status === 'PRESENT' ? 'selected' : ''}>🟢 Present (נוכח)</option>
-          <option value="LATE" ${student.status === 'LATE' ? 'selected' : ''}>🟡 Late (מאחר)</option>
-          <option value="ABSENT" ${student.status === 'ABSENT' || student.status === 'MISMATCH' ? 'selected' : ''}>🔴 Absent (נעדר)</option>
+          <option value="PRESENT" ${student.status === 'PRESENT' ? 'selected' : ''}>🟢 Present</option>
+          <option value="LATE" ${student.status === 'LATE' ? 'selected' : ''}>🟡 Late</option>
+          <option value="ABSENT" ${student.status === 'ABSENT' || student.status === 'MISMATCH' ? 'selected' : ''}>🔴 Absent</option>
         </select>
       </td>
       <td><span class="text-emerald font-bold">${student.averageConfidence > 0 ? student.averageConfidence + '%' : '-'}</span></td>
@@ -756,7 +794,7 @@ async function triggerCheckpoint() {
         micBadge.textContent = '❌ Mic Blocked / Inactive! Allow mic in browser';
         micBadge.className = 'badge-status badge-absent';
       }
-      alert('⚠️ שים לב: המיקרופון של המרצה חסום או אינו זמין בדפדפן!\nיש ללחוץ על סמל המנעול/הגדרות ליד כתובת האתר ולאשר גישה למיקרופון.');
+      alert('⚠️ Notice: Lecturer microphone is blocked or unavailable in your browser!\nPlease click the lock/settings icon next to the address bar and allow microphone access.');
     }
   } catch (err) {
     console.warn('Error starting mic:', err);
@@ -1132,3 +1170,1016 @@ window.openAuditNoteModal = function(studentId) {
     }).then(() => refreshSessionData());
   }
 };
+
+/**
+ * Live Q&A Backchannel Module for Lecturer Dashboard
+ */
+let currentQuestions = [];
+let hideAnswered = false;
+
+function renderLecturerQA(questions) {
+  currentQuestions = questions || [];
+  const countEl = document.getElementById('lecturerQACount');
+  const container = document.getElementById('lecturerQAList');
+  if (!container) return;
+
+  if (countEl) countEl.textContent = currentQuestions.length;
+
+  const displayList = hideAnswered 
+    ? currentQuestions.filter(q => !q.isAnswered)
+    : currentQuestions;
+
+  if (!displayList || displayList.length === 0) {
+    container.innerHTML = `
+      <div class="text-muted" style="text-align: center; padding: 1.8rem; font-size: 0.9rem;">
+        No student questions submitted yet. Active questions with upvotes will appear here in real time.
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = displayList.map(q => {
+    const replies = q.replies || [];
+    return `
+      <div class="glass-card" style="padding: 0.9rem 1.1rem; border-color: ${q.isPinned ? 'var(--accent-cyan)' : (q.isAnswered ? 'rgba(21, 128, 61, 0.4)' : 'var(--border-color)')}; background: ${q.isPinned ? 'var(--accent-cyan-light)' : (q.isAnswered ? 'var(--accent-emerald-light)' : 'var(--bg-secondary)')}; display: flex; flex-direction: column; gap: 0.6rem;">
+        
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap;">
+          <!-- Left: Upvotes & Content -->
+          <div style="display: flex; align-items: flex-start; gap: 0.9rem; flex: 1; min-width: 250px;">
+            <!-- Big Like Badge -->
+            <div style="background: var(--bg-primary); border: 2px solid ${q.upvotes > 0 ? 'var(--accent-emerald)' : 'var(--border-color)'}; border-radius: 8px; padding: 0.4rem 0.6rem; text-align: center; min-width: 52px;">
+              <div style="font-size: 0.95rem; line-height: 1.1;">👍</div>
+              <div style="font-size: 1.15rem; font-weight: 800; color: var(--text-main); line-height: 1.2;">${q.upvotes}</div>
+              <div style="font-size: 0.65rem; color: var(--text-subtle);">likes</div>
+            </div>
+
+            <!-- Text & Meta -->
+            <div style="flex: 1;">
+              <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.3rem; flex-wrap: wrap;">
+                ${q.isPinned ? '<span class="badge-status badge-present" style="font-size: 0.68rem; padding: 0.15rem 0.45rem;">📌 Pinned</span>' : ''}
+                ${q.isAnswered ? '<span class="badge-status badge-present" style="font-size: 0.68rem; padding: 0.15rem 0.45rem; background: var(--accent-emerald-light); color: var(--accent-emerald);">✓ Answered</span>' : ''}
+                <span style="font-size: 0.78rem; font-weight: 600; color: var(--text-muted);">${q.isAnonymous ? '🔒 Anonymous Student' : '👤 ' + escapeHtml(q.authorName)}</span>
+                <span class="text-subtle" style="font-size: 0.72rem;">• ${timeAgo(q.createdAt)}</span>
+              </div>
+              
+              <div style="font-size: 0.95rem; font-weight: 600; color: var(--text-main); line-height: 1.4;">
+                ${escapeHtml(q.text)}
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Moderation Action Buttons -->
+          <div style="display: flex; gap: 0.4rem; align-items: center;">
+            <button class="btn btn-outline qa-mod-btn" data-action="pin" data-qid="${q.id}" style="padding: 0.35rem 0.65rem; font-size: 0.75rem; border-color: var(--accent-cyan); color: var(--accent-cyan);" title="${q.isPinned ? 'Unpin' : 'Pin to top'}">
+              ${q.isPinned ? '📌 Unpin' : '📌 Pin'}
+            </button>
+            <button class="btn btn-outline qa-mod-btn" data-action="answer" data-qid="${q.id}" style="padding: 0.35rem 0.65rem; font-size: 0.75rem; border-color: var(--accent-emerald); color: var(--accent-emerald);" title="${q.isAnswered ? 'Mark Unanswered' : 'Mark Answered'}">
+              ${q.isAnswered ? '↩ Unmark' : '✓ Answered'}
+            </button>
+            <button class="btn btn-outline qa-mod-btn" data-action="dismiss" data-qid="${q.id}" style="padding: 0.35rem 0.55rem; font-size: 0.75rem; border-color: rgba(220, 38, 38, 0.4); color: var(--accent-red);" title="Dismiss/Hide">
+              ✕
+            </button>
+          </div>
+        </div>
+
+        <!-- Threaded Replies Section for Lecturer -->
+        <div style="border-top: 1px solid var(--border-color); padding-top: 0.5rem; margin-top: 0.2rem;">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <button type="button" class="btn btn-outline lec-toggle-replies-btn" data-qid="${q.id}" style="padding: 0.2rem 0.55rem; font-size: 0.72rem; border-radius: 6px; cursor: pointer;">
+              💬 ${replies.length} replies ▾
+            </button>
+            <span class="text-subtle" style="font-size: 0.7rem;">Course Forum Thread</span>
+          </div>
+
+          <div id="lecRepliesThread_${q.id}" style="display: none; margin-top: 0.5rem;">
+            <div style="display: flex; flex-direction: column; gap: 0.35rem; margin-bottom: 0.5rem;">
+              ${replies.length === 0 ? '<span class="text-subtle" style="font-size: 0.75rem;">No replies yet for this question.</span>' : ''}
+              ${replies.map(r => `
+                <div style="background: var(--bg-primary); padding: 0.35rem 0.6rem; border-radius: 6px; border: 1px solid var(--border-color); font-size: 0.8rem;">
+                  <div style="display: flex; justify-content: space-between; font-size: 0.68rem; color: var(--text-muted); margin-bottom: 0.15rem;">
+                    <span>${r.isAnonymous ? '🔒 Anonymous' : '👤 ' + escapeHtml(r.authorName)}</span>
+                    <span>${timeAgo(r.createdAt)}</span>
+                  </div>
+                  <div style="color: var(--text-main); font-weight: 500;">${escapeHtml(r.text)}</div>
+                </div>
+              `).join('')}
+            </div>
+
+            <!-- Inline Lecturer Reply Box -->
+            <div style="display: flex; gap: 0.35rem; align-items: center;">
+              <input type="text" class="form-input lec-reply-input" data-qid="${q.id}" placeholder="Reply as lecturer..." style="flex: 1; padding: 0.3rem 0.6rem; font-size: 0.8rem;">
+              <button type="button" class="btn btn-primary lec-submit-reply-btn" data-qid="${q.id}" style="padding: 0.3rem 0.7rem; font-size: 0.78rem; font-weight: 700; white-space: nowrap;">
+                Reply as Lecturer ➔
+              </button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    `;
+  }).join('');
+
+  // Attach reply toggle handlers
+  container.querySelectorAll('.lec-toggle-replies-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const qid = btn.dataset.qid;
+      const threadEl = document.getElementById(`lecRepliesThread_${qid}`);
+      if (threadEl) {
+        const isClosed = threadEl.style.display === 'none';
+        threadEl.style.display = isClosed ? 'block' : 'none';
+        btn.textContent = isClosed ? '💬 Close replies ▴' : `💬 ${(displayList.find(q=>q.id===qid)?.replies||[]).length} replies ▾`;
+      }
+    });
+  });
+
+  // Attach lecturer reply submit handlers
+  container.querySelectorAll('.lec-submit-reply-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const qid = btn.dataset.qid;
+      const card = btn.closest('.glass-card');
+      const input = card ? card.querySelector(`.lec-reply-input[data-qid="${qid}"]`) : null;
+      const text = input ? input.value.trim() : '';
+      if (!text) {
+        if (input) input.focus();
+        return;
+      }
+
+      const payload = {
+        pin: currentPin,
+        questionId: qid,
+        studentId: 'lecturer',
+        authorName: currentSession ? currentSession.lecturerName || 'Lecturer' : 'Lecturer',
+        text,
+        isAnonymous: false
+      };
+
+      if (socket && socket.connected) {
+        socket.emit('qa_add_reply', payload);
+      } else {
+        fetch(`/api/session/${currentPin}/qa/${qid}/reply`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        }).catch(err => console.error(err));
+      }
+
+      if (input) input.value = '';
+    });
+  });
+
+  // Attach event handlers
+  container.querySelectorAll('.qa-mod-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const questionId = btn.dataset.qid;
+      const action = btn.dataset.action;
+      if (!questionId || !action || !currentPin) return;
+
+      if (socket && socket.connected) {
+        socket.emit('qa_moderate', { pin: currentPin, questionId, action });
+      } else {
+        fetch(`/api/session/${currentPin}/qa/${questionId}/moderate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action })
+        }).catch(err => console.error(err));
+      }
+    });
+  });
+}
+
+function timeAgo(ms) {
+  if (!ms) return 'just now';
+  const diffSec = Math.floor((Date.now() - ms) / 1000);
+  if (diffSec < 15) return 'just now';
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  return `${Math.floor(diffMin / 60)}h ago`;
+}
+
+function escapeHtml(text) {
+  if (!text) return '';
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+/**
+ * In-Situ Micro-Polls & Word Cloud Engine for Lecturer Dashboard
+ */
+let activePoll = null;
+let pollChartInstance = null;
+let pollCountdownInterval = null;
+let selectedPollType = 'multiple_choice';
+
+// Preloaded Question Bank defaults for live lecture
+const DEFAULT_QUESTION_BANK = [
+  {
+    id: 'bank-q1',
+    questionText: 'What is the average-case complexity of Quicksort?',
+    type: 'multiple_choice',
+    options: ['O(N log N)', 'O(N^2)', 'O(N)', 'O(log N)'],
+    correctAnswer: 'O(N log N)',
+    ttlSeconds: 30
+  },
+  {
+    id: 'bank-q2',
+    questionText: 'Is quicksort a stable sorting algorithm in its standard in-place form?',
+    type: 'boolean',
+    options: ['True', 'False'],
+    correctAnswer: 'False',
+    ttlSeconds: 30
+  },
+  {
+    id: 'bank-q3',
+    questionText: 'In one word, what was the most important concept in today\'s lecture?',
+    type: 'word_cloud',
+    options: [],
+    correctAnswer: null,
+    ttlSeconds: 45
+  }
+];
+
+let questionBank = [];
+let launchedQuestions = [];
+
+function initQuestionBank() {
+  try {
+    const saved = localStorage.getItem('eduflow_question_bank');
+    if (saved) {
+      questionBank = JSON.parse(saved);
+    } else {
+      questionBank = [...DEFAULT_QUESTION_BANK];
+      saveQuestionBankToStorage();
+    }
+
+    const savedLaunched = localStorage.getItem('eduflow_launched_questions');
+    if (savedLaunched) {
+      launchedQuestions = JSON.parse(savedLaunched);
+    } else {
+      launchedQuestions = [];
+    }
+  } catch (e) {
+    questionBank = [...DEFAULT_QUESTION_BANK];
+    launchedQuestions = [];
+  }
+  renderQuestionBankList();
+  renderLaunchedQuestionsList();
+}
+
+function saveQuestionBankToStorage() {
+  try {
+    localStorage.setItem('eduflow_question_bank', JSON.stringify(questionBank));
+  } catch (e) {}
+}
+
+function saveLaunchedQuestionsToStorage() {
+  try {
+    localStorage.setItem('eduflow_launched_questions', JSON.stringify(launchedQuestions));
+  } catch (e) {}
+}
+
+function renderQuestionBankList() {
+  const countEl = document.getElementById('questionBankCount');
+  if (countEl) countEl.textContent = String(questionBank.length);
+
+  const container = document.getElementById('questionBankList');
+  if (!container) return;
+
+  if (questionBank.length === 0) {
+    container.innerHTML = `
+      <div class="text-muted" style="text-align: center; padding: 1.5rem; font-size: 0.85rem;">
+        No unlaunched questions in bank. Click "➕ Create New Question" to draft, or restore from Launched History below!
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = questionBank.map(q => {
+    let typeBadge = '';
+    let previewDetails = '';
+
+    if (q.type === 'word_cloud') {
+      typeBadge = '<span class="badge" style="background: rgba(14, 165, 233, 0.15); color: var(--accent-cyan); font-size: 0.72rem; padding: 0.15rem 0.45rem;">☁️ Word Cloud</span>';
+      previewDetails = '<span class="text-subtle" style="font-size: 0.78rem;">Live open-ended keyword cloud</span>';
+    } else if (q.type === 'boolean') {
+      typeBadge = '<span class="badge" style="background: rgba(234, 179, 8, 0.15); color: var(--accent-yellow); font-size: 0.72rem; padding: 0.15rem 0.45rem;">⚖️ True/False</span>';
+      previewDetails = `<span class="text-subtle" style="font-size: 0.78rem;">Options: True, False ${q.correctAnswer ? `• Correct: <strong class="text-emerald">${escapeHtml(q.correctAnswer)}</strong>` : ''}</span>`;
+    } else {
+      typeBadge = '<span class="badge" style="background: rgba(21, 128, 61, 0.15); color: var(--accent-emerald); font-size: 0.72rem; padding: 0.15rem 0.45rem;">📊 Multi-Choice</span>';
+      const opts = (q.options || []).join(' | ');
+      previewDetails = `<span class="text-subtle" style="font-size: 0.78rem;">Options: ${escapeHtml(opts)} ${q.correctAnswer ? `• Correct: <strong class="text-emerald">${escapeHtml(q.correctAnswer)}</strong>` : ''}</span>`;
+    }
+
+    return `
+      <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 0.75rem 1rem; display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; transition: border-color 0.15s ease;">
+        <div style="flex: 1; min-width: 0;">
+          <div style="display: flex; align-items: center; gap: 0.4rem; margin-bottom: 0.25rem;">
+            ${typeBadge}
+            <span class="badge" style="background: var(--bg-primary); border: 1px solid var(--border-color); font-size: 0.7rem; font-family: var(--font-mono); color: var(--accent-red);">⏱️ ${q.ttlSeconds || 30}s</span>
+          </div>
+          <div style="font-size: 0.92rem; font-weight: 700; color: var(--text-main); margin-bottom: 0.2rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+            ${escapeHtml(q.questionText)}
+          </div>
+          <div>${previewDetails}</div>
+        </div>
+
+        <div style="display: flex; gap: 0.45rem; align-items: center;">
+          <button type="button" class="btn btn-primary bank-launch-btn" data-qid="${q.id}" style="padding: 0.45rem 0.85rem; font-size: 0.82rem; font-weight: 700; background: var(--accent-cyan); border-color: var(--accent-cyan); white-space: nowrap;" title="Broadcast this poll immediately to the class">
+            🚀 Broadcast Now
+          </button>
+          <button type="button" class="btn btn-outline bank-delete-btn" data-qid="${q.id}" style="padding: 0.4rem 0.6rem; font-size: 0.8rem; color: var(--accent-red); border-color: rgba(220, 38, 38, 0.25);" title="Delete from bank">
+            🗑️
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  // Wire up launch buttons
+  container.querySelectorAll('.bank-launch-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const qid = btn.dataset.qid;
+      const question = questionBank.find(item => item.id === qid);
+      if (question) {
+        broadcastPoll(question);
+      }
+    });
+  });
+
+  // Wire up delete buttons
+  container.querySelectorAll('.bank-delete-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const qid = btn.dataset.qid;
+      questionBank = questionBank.filter(item => item.id !== qid);
+      saveQuestionBankToStorage();
+      renderQuestionBankList();
+    });
+  });
+}
+
+function renderLaunchedQuestionsList() {
+  const countEl = document.getElementById('launchedQuestionsCount');
+  if (countEl) countEl.textContent = String(launchedQuestions.length);
+
+  const container = document.getElementById('launchedQuestionsList');
+  if (!container) return;
+
+  if (launchedQuestions.length === 0) {
+    container.innerHTML = `
+      <div class="text-muted" style="text-align: center; padding: 1.2rem; font-size: 0.85rem;">
+        No questions launched yet during this session.
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = launchedQuestions.map(q => {
+    let typeBadge = '';
+    if (q.type === 'word_cloud') {
+      typeBadge = '<span class="badge" style="background: rgba(14, 165, 233, 0.15); color: var(--accent-cyan); font-size: 0.72rem; padding: 0.15rem 0.45rem;">☁️ Word Cloud</span>';
+    } else if (q.type === 'boolean') {
+      typeBadge = '<span class="badge" style="background: rgba(234, 179, 8, 0.15); color: var(--accent-yellow); font-size: 0.72rem; padding: 0.15rem 0.45rem;">⚖️ True/False</span>';
+    } else {
+      typeBadge = '<span class="badge" style="background: rgba(21, 128, 61, 0.15); color: var(--accent-emerald); font-size: 0.72rem; padding: 0.15rem 0.45rem;">📊 Multi-Choice</span>';
+    }
+
+    const timeStr = q.launchedAt ? new Date(q.launchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Live';
+
+    return `
+      <div style="background: var(--bg-secondary); border: 1px solid rgba(21, 128, 61, 0.3); border-radius: var(--radius-sm); padding: 0.75rem 1rem; display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; transition: border-color 0.15s ease;">
+        <div style="flex: 1; min-width: 0;">
+          <div style="display: flex; align-items: center; gap: 0.4rem; margin-bottom: 0.25rem;">
+            ${typeBadge}
+            <span class="badge" style="background: var(--accent-emerald-light); color: var(--accent-emerald); font-size: 0.7rem; font-weight: 700;">✓ Launched at ${timeStr}</span>
+            <span class="badge" style="background: var(--bg-primary); border: 1px solid var(--border-color); font-size: 0.7rem; font-family: var(--font-mono);">⏱️ ${q.ttlSeconds || 30}s</span>
+          </div>
+          <div style="font-size: 0.92rem; font-weight: 700; color: var(--text-main); margin-bottom: 0.2rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+            ${escapeHtml(q.questionText)}
+          </div>
+        </div>
+
+        <div style="display: flex; gap: 0.4rem; align-items: center;">
+          <button type="button" class="btn btn-outline launched-relaunch-btn" data-qid="${q.id}" style="padding: 0.4rem 0.75rem; font-size: 0.8rem; font-weight: 700; border-color: var(--accent-cyan); color: var(--accent-cyan);" title="Broadcast this poll again">
+            🔄 Re-Launch
+          </button>
+          <button type="button" class="btn btn-outline launched-restore-btn" data-qid="${q.id}" style="padding: 0.4rem 0.75rem; font-size: 0.8rem; font-weight: 600;" title="Move back to Prepared Bank">
+            ↩️ Return to Bank
+          </button>
+          <button type="button" class="btn btn-outline launched-delete-btn" data-qid="${q.id}" style="padding: 0.4rem 0.55rem; font-size: 0.8rem; color: var(--accent-red); border-color: rgba(220, 38, 38, 0.25);" title="Delete from launched history">
+            🗑️
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  // Wire up Re-launch buttons
+  container.querySelectorAll('.launched-relaunch-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const qid = btn.dataset.qid;
+      const question = launchedQuestions.find(item => item.id === qid);
+      if (question) {
+        broadcastPoll(question);
+      }
+    });
+  });
+
+  // Wire up Return to Bank buttons
+  container.querySelectorAll('.launched-restore-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const qid = btn.dataset.qid;
+      const question = launchedQuestions.find(item => item.id === qid);
+      if (question) {
+        launchedQuestions = launchedQuestions.filter(item => item.id !== qid);
+        questionBank.unshift(question);
+        saveQuestionBankToStorage();
+        saveLaunchedQuestionsToStorage();
+        renderQuestionBankList();
+        renderLaunchedQuestionsList();
+      }
+    });
+  });
+
+  // Wire up delete buttons
+  container.querySelectorAll('.launched-delete-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const qid = btn.dataset.qid;
+      launchedQuestions = launchedQuestions.filter(item => item.id !== qid);
+      saveLaunchedQuestionsToStorage();
+      renderLaunchedQuestionsList();
+    });
+  });
+}
+
+function broadcastPoll(pollConfig) {
+  if (!currentPin) {
+    alert('Please create or load an active lecture session first.');
+    return;
+  }
+
+  const payload = {
+    pin: currentPin,
+    questionText: pollConfig.questionText,
+    type: pollConfig.type,
+    options: pollConfig.options || [],
+    ttlSeconds: pollConfig.ttlSeconds || 30,
+    correctAnswer: pollConfig.correctAnswer || null
+  };
+
+  // Move from Prepared Question Bank to Launched Questions History
+  const questionId = pollConfig.id || `launched_${Date.now()}`;
+  questionBank = questionBank.filter(q => q.id !== pollConfig.id && q.questionText !== pollConfig.questionText);
+
+  // Add to launched questions if not already there, or update timestamp
+  const existingLaunched = launchedQuestions.find(q => q.id === questionId || q.questionText === pollConfig.questionText);
+  if (existingLaunched) {
+    existingLaunched.launchedAt = Date.now();
+  } else {
+    launchedQuestions.unshift({
+      id: questionId,
+      ...pollConfig,
+      launchedAt: Date.now()
+    });
+  }
+
+  saveQuestionBankToStorage();
+  saveLaunchedQuestionsToStorage();
+  renderQuestionBankList();
+  renderLaunchedQuestionsList();
+
+  if (socket && socket.connected) {
+    socket.emit('poll_create', payload);
+  } else {
+    fetch(`/api/session/${currentPin}/poll`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }).catch(err => console.error(err));
+  }
+}
+
+function setupPollListeners() {
+  const openModalBtn = document.getElementById('openPollModalBtn');
+  const modal = document.getElementById('pollLauncherModal');
+  const closeModalBtn = document.getElementById('closePollModalBtn');
+  const form = document.getElementById('pollLauncherForm');
+  const stopBtn = document.getElementById('stopPollEarlyBtn');
+  const dismissBtn = document.getElementById('dismissPollCardBtn');
+  const saveToBankBtn = document.getElementById('savePollToBankBtn');
+  const bankCreateNewBtn = document.getElementById('bankCreateNewBtn');
+  const toggleBankListBtn = document.getElementById('toggleBankListBtn');
+  const questionBankList = document.getElementById('questionBankList');
+
+  // Initialize Question Bank
+  initQuestionBank();
+
+  if (openModalBtn && modal) {
+    openModalBtn.addEventListener('click', () => {
+      modal.style.display = 'flex';
+    });
+  }
+
+  if (bankCreateNewBtn && modal) {
+    bankCreateNewBtn.addEventListener('click', () => {
+      modal.style.display = 'flex';
+    });
+  }
+
+  if (closeModalBtn && modal) {
+    closeModalBtn.addEventListener('click', () => {
+      modal.style.display = 'none';
+    });
+  }
+
+  if (toggleBankListBtn && questionBankList) {
+    toggleBankListBtn.addEventListener('click', () => {
+      const isCollapsed = questionBankList.style.display === 'none';
+      questionBankList.style.display = isCollapsed ? 'flex' : 'none';
+      toggleBankListBtn.textContent = isCollapsed ? 'Collapse ▴' : 'Expand ▾';
+    });
+  }
+
+  // Launched Questions Controls
+  const toggleLaunchedListBtn = document.getElementById('toggleLaunchedListBtn');
+  const launchedQuestionsList = document.getElementById('launchedQuestionsList');
+  if (toggleLaunchedListBtn && launchedQuestionsList) {
+    toggleLaunchedListBtn.addEventListener('click', () => {
+      const isCollapsed = launchedQuestionsList.style.display === 'none';
+      launchedQuestionsList.style.display = isCollapsed ? 'flex' : 'none';
+      toggleLaunchedListBtn.textContent = isCollapsed ? 'Collapse ▴' : 'Expand ▾';
+    });
+  }
+
+  const clearLaunchedBtn = document.getElementById('clearLaunchedHistoryBtn');
+  if (clearLaunchedBtn) {
+    clearLaunchedBtn.addEventListener('click', () => {
+      if (launchedQuestions.length === 0) return;
+      if (confirm('Clear all launched questions history for this session?')) {
+        launchedQuestions = [];
+        saveLaunchedQuestionsToStorage();
+        renderLaunchedQuestionsList();
+      }
+    });
+  }
+
+  // Poll type tabs
+  const typeBtns = document.querySelectorAll('.poll-type-btn');
+  const optionsConfig = document.getElementById('pollOptionsConfigContainer');
+  const correctConfig = document.getElementById('pollCorrectAnswerContainer');
+  const qInput = document.getElementById('pollQuestionInput');
+
+  typeBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      typeBtns.forEach(b => b.className = 'btn btn-outline poll-type-btn');
+      btn.className = 'btn btn-primary poll-type-btn active';
+      selectedPollType = btn.dataset.type;
+
+      if (selectedPollType === 'word_cloud') {
+        if (optionsConfig) optionsConfig.style.display = 'none';
+        if (correctConfig) correctConfig.style.display = 'none';
+        if (qInput) qInput.value = 'In one word, describe today’s lecture topic (Word Cloud):';
+      } else if (selectedPollType === 'boolean') {
+        if (optionsConfig) optionsConfig.style.display = 'none';
+        if (correctConfig) {
+          correctConfig.style.display = 'block';
+          const sel = document.getElementById('pollCorrectAnswerSelect');
+          if (sel) {
+            sel.innerHTML = `
+              <option value="">None (Survey)</option>
+              <option value="True">True</option>
+              <option value="False">False</option>
+            `;
+          }
+        }
+        if (qInput) qInput.value = 'Is quicksort an in-place sorting algorithm?';
+      } else {
+        if (optionsConfig) optionsConfig.style.display = 'block';
+        if (correctConfig) {
+          correctConfig.style.display = 'block';
+          updateCorrectAnswerSelectFromInputs();
+        }
+        if (qInput) qInput.value = 'What is the average-case complexity of Quicksort?';
+      }
+    });
+  });
+
+  // Watch option inputs to update correct answer dropdown dynamically
+  const optionInputs = document.querySelectorAll('.poll-option-input');
+  optionInputs.forEach(input => {
+    input.addEventListener('input', updateCorrectAnswerSelectFromInputs);
+  });
+
+  function updateCorrectAnswerSelectFromInputs() {
+    const sel = document.getElementById('pollCorrectAnswerSelect');
+    if (!sel) return;
+    const currentVal = sel.value;
+    const inputs = Array.from(document.querySelectorAll('.poll-option-input'))
+      .map(i => i.value.trim())
+      .filter(v => v.length > 0);
+
+    let html = '<option value="">None (Unscored Survey)</option>';
+    inputs.forEach((opt, idx) => {
+      html += `<option value="${escapeHtml(opt)}">Option ${idx + 1} (${escapeHtml(opt)})</option>`;
+    });
+    sel.innerHTML = html;
+    if (inputs.includes(currentVal)) {
+      sel.value = currentVal;
+    }
+  }
+
+  function getPollFormPayload() {
+    const questionText = qInput ? qInput.value.trim() : '';
+    if (!questionText) return null;
+
+    let options = [];
+    if (selectedPollType === 'multiple_choice') {
+      options = Array.from(document.querySelectorAll('.poll-option-input'))
+        .map(i => i.value.trim())
+        .filter(v => v.length > 0);
+    } else if (selectedPollType === 'boolean') {
+      options = ['True', 'False'];
+    }
+
+    const correctSel = document.getElementById('pollCorrectAnswerSelect');
+    const correctAnswer = correctSel && correctConfig && correctConfig.style.display !== 'none'
+      ? correctSel.value || null
+      : null;
+
+    const ttlSelect = document.getElementById('pollTTLSelect');
+    const ttlSeconds = ttlSelect ? parseInt(ttlSelect.value, 10) || 30 : 30;
+
+    return {
+      questionText,
+      type: selectedPollType,
+      options,
+      correctAnswer,
+      ttlSeconds
+    };
+  }
+
+  // Save to Question Bank button
+  if (saveToBankBtn) {
+    saveToBankBtn.addEventListener('click', () => {
+      const payload = getPollFormPayload();
+      if (!payload) {
+        alert('Please enter a question prompt.');
+        if (qInput) qInput.focus();
+        return;
+      }
+
+      const newQ = {
+        id: 'bank-' + Date.now(),
+        ...payload
+      };
+
+      questionBank.unshift(newQ);
+      saveQuestionBankToStorage();
+      renderQuestionBankList();
+
+      if (modal) modal.style.display = 'none';
+    });
+  }
+
+  // Form submission: Broadcast Now
+  if (form) {
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const payload = getPollFormPayload();
+      if (!payload) return;
+
+      broadcastPoll(payload);
+      if (modal) modal.style.display = 'none';
+    });
+  }
+
+  if (stopBtn) {
+    stopBtn.addEventListener('click', () => {
+      if (!currentPin) return;
+      if (socket && socket.connected) {
+        socket.emit('poll_close', { pin: currentPin });
+      } else {
+        fetch(`/api/session/${currentPin}/poll/close`, { method: 'POST' }).catch(() => {});
+      }
+    });
+  }
+
+  if (dismissBtn) {
+    dismissBtn.addEventListener('click', () => {
+      const card = document.getElementById('activePollCard');
+      if (card) card.style.display = 'none';
+    });
+  }
+}
+
+function onPollStarted(poll) {
+  activePoll = poll;
+  const card = document.getElementById('activePollCard');
+  if (!card) return;
+
+  card.style.display = 'block';
+  document.getElementById('activePollQuestionTitle').textContent = poll.questionText;
+  document.getElementById('activePollVotesDisplay').textContent = '0';
+  document.getElementById('dismissPollCardBtn').style.display = 'none';
+  document.getElementById('stopPollEarlyBtn').style.display = 'inline-block';
+  document.getElementById('pollCorrectAnswerBanner').style.display = 'none';
+
+  const statusPulse = document.getElementById('activePollStatusPulse');
+  if (statusPulse) {
+    statusPulse.textContent = '● Accepting Votes';
+    statusPulse.style.color = 'var(--accent-cyan)';
+    statusPulse.style.background = 'var(--accent-cyan-light)';
+  }
+
+  const typeBadge = document.getElementById('activePollTypeBadge');
+  if (typeBadge) {
+    typeBadge.textContent = poll.type === 'word_cloud' ? '☁️ Live Word Cloud' : '📊 In-Situ Micro-Poll';
+  }
+
+  const chartWrapper = document.getElementById('pollChartWrapper');
+  const wcWrapper = document.getElementById('pollWordCloudWrapper');
+
+  if (poll.type === 'word_cloud') {
+    if (chartWrapper) chartWrapper.style.display = 'none';
+    if (wcWrapper) wcWrapper.style.display = 'block';
+    renderWordCloudPills(poll.words || []);
+  } else {
+    if (chartWrapper) chartWrapper.style.display = 'block';
+    if (wcWrapper) wcWrapper.style.display = 'none';
+    initPollChart(poll);
+  }
+
+  // Start countdown ticker
+  if (pollCountdownInterval) clearInterval(pollCountdownInterval);
+  const timerDisplay = document.getElementById('activePollTimerDisplay');
+
+  pollCountdownInterval = setInterval(() => {
+    const remainingMs = poll.expiresAt - Date.now();
+    const remainingSec = Math.max(0, Math.ceil(remainingMs / 1000));
+    if (timerDisplay) {
+      timerDisplay.textContent = `00:${String(remainingSec).padStart(2, '0')}`;
+    }
+    if (remainingSec <= 0) {
+      clearInterval(pollCountdownInterval);
+      pollCountdownInterval = null;
+    }
+  }, 1000);
+}
+
+function onPollUpdated(poll) {
+  activePoll = poll;
+  const votesDisplay = document.getElementById('activePollVotesDisplay');
+  if (votesDisplay) {
+    votesDisplay.textContent = String(poll.totalVotes || 0);
+  }
+
+  if (poll.type === 'word_cloud') {
+    renderWordCloudPills(poll.words || []);
+  } else if (pollChartInstance) {
+    updatePollChartData(poll);
+  }
+}
+
+function onPollClosed(poll) {
+  activePoll = poll;
+  if (pollCountdownInterval) {
+    clearInterval(pollCountdownInterval);
+    pollCountdownInterval = null;
+  }
+
+  const timerDisplay = document.getElementById('activePollTimerDisplay');
+  if (timerDisplay) timerDisplay.textContent = '00:00 (Closed)';
+
+  const statusPulse = document.getElementById('activePollStatusPulse');
+  if (statusPulse) {
+    statusPulse.textContent = '🔒 Poll Closed';
+    statusPulse.style.color = 'var(--text-muted)';
+    statusPulse.style.background = 'var(--bg-secondary)';
+  }
+
+  document.getElementById('stopPollEarlyBtn').style.display = 'none';
+  document.getElementById('dismissPollCardBtn').style.display = 'inline-block';
+
+  // Highlight correct answer if specified
+  if (poll.correctAnswer) {
+    const banner = document.getElementById('pollCorrectAnswerBanner');
+    const textEl = document.getElementById('pollCorrectAnswerText');
+    if (banner && textEl) {
+      banner.style.display = 'block';
+      textEl.textContent = poll.correctAnswer;
+    }
+    if (pollChartInstance && poll.type !== 'word_cloud') {
+      highlightCorrectAnswerInChart(poll.correctAnswer);
+    }
+  }
+
+  onPollUpdated(poll);
+}
+
+function initPollChart(poll) {
+  const canvas = document.getElementById('pollChartCanvas');
+  if (!canvas || !window.Chart) return;
+
+  if (pollChartInstance) {
+    pollChartInstance.destroy();
+    pollChartInstance = null;
+  }
+
+  const labels = poll.options || [];
+  const counts = labels.map(opt => (poll.distribution && poll.distribution[opt]) ? poll.distribution[opt].count : 0);
+
+  const colors = [
+    'rgba(2, 132, 199, 0.85)',
+    'rgba(14, 165, 233, 0.85)',
+    'rgba(56, 189, 248, 0.85)',
+    'rgba(125, 211, 252, 0.85)',
+    'rgba(20, 184, 166, 0.85)'
+  ];
+
+  pollChartInstance = new Chart(canvas, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Votes',
+        data: counts,
+        backgroundColor: colors.slice(0, labels.length),
+        borderColor: colors.slice(0, labels.length).map(c => c.replace('0.85', '1.0')),
+        borderWidth: 1,
+        borderRadius: 8
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: function(ctx) {
+              const total = activePoll ? (activePoll.totalVotes || 0) : 0;
+              const pct = total > 0 ? Math.round((ctx.raw / total) * 100) : 0;
+              return ` ${ctx.raw} votes (${pct}%)`;
+            }
+          }
+        }
+      },
+      scales: {
+        y: {
+          beginAtZero: true,
+          ticks: { stepSize: 1, precision: 0, font: { family: 'var(--font-mono)' } },
+          grid: { color: 'rgba(0,0,0,0.06)' }
+        },
+        x: {
+          grid: { display: false },
+          ticks: { font: { weight: '600' } }
+        }
+      },
+      animation: {
+        duration: 400
+      }
+    }
+  });
+}
+
+function updatePollChartData(poll) {
+  if (!pollChartInstance) return;
+  const labels = poll.options || [];
+  const counts = labels.map(opt => (poll.distribution && poll.distribution[opt]) ? poll.distribution[opt].count : 0);
+  pollChartInstance.data.labels = labels;
+  pollChartInstance.data.datasets[0].data = counts;
+  pollChartInstance.update();
+}
+
+function highlightCorrectAnswerInChart(correctAnswer) {
+  if (!pollChartInstance) return;
+  const labels = pollChartInstance.data.labels;
+  const bgColors = labels.map(lbl => {
+    return lbl === correctAnswer ? 'rgba(21, 128, 61, 0.9)' : 'rgba(168, 162, 158, 0.4)';
+  });
+  pollChartInstance.data.datasets[0].backgroundColor = bgColors;
+  pollChartInstance.update();
+}
+
+function renderWordCloudPills(words) {
+  const container = document.getElementById('pollWordCloudPills');
+  if (!container) return;
+
+  if (!words || words.length === 0) {
+    container.innerHTML = `<span class="text-muted" style="font-size: 0.9rem;">Waiting for student words...</span>`;
+    return;
+  }
+
+  const maxCount = Math.max(...words.map(w => w.count), 1);
+
+  container.innerHTML = words.map(w => {
+    const scale = 0.85 + (w.count / maxCount) * 1.35;
+    const isTop = w.count === maxCount;
+    return `
+      <span style="font-size: ${scale.toFixed(2)}rem; font-weight: ${isTop ? '800' : '600'}; color: ${isTop ? 'var(--accent-cyan)' : 'var(--text-main)'}; background: ${isTop ? 'var(--accent-cyan-light)' : 'var(--bg-secondary)'}; border: 1px solid ${isTop ? 'var(--accent-cyan)' : 'var(--border-color)'}; border-radius: 999px; padding: 0.35rem 0.9rem; display: inline-flex; align-items: center; gap: 0.4rem; transition: all 0.3s ease;">
+        <span>${escapeHtml(w.text)}</span>
+        <span style="font-size: 0.7em; opacity: 0.7; font-family: var(--font-mono);">(${w.count})</span>
+      </span>
+    `;
+  }).join('');
+}
+
+/**
+ * Module 3: Silent Comprehension & Pace Gauge for Lecturer Dashboard (FR-14)
+ */
+function renderLecturerPaceGauge(paceData) {
+  if (!paceData) return;
+
+  const totalCountEl = document.getElementById('paceTotalCount');
+  if (totalCountEl) totalCountEl.textContent = String(paceData.totalResponses || 0);
+
+  const barGood = document.getElementById('paceBarGood');
+  const barFast = document.getElementById('paceBarFast');
+  const barConfused = document.getElementById('paceBarConfused');
+
+  const pctGood = document.getElementById('pacePctGood');
+  const pctFast = document.getElementById('pacePctFast');
+  const pctConfused = document.getElementById('pacePctConfused');
+
+  const countGood = document.getElementById('paceCountGood');
+  const countFast = document.getElementById('paceCountFast');
+  const countConfused = document.getElementById('paceCountConfused');
+
+  const badge = document.getElementById('paceRecommendedBadge');
+
+  const sentiment = paceData.sentiment || { goodPaceRatio: 1, tooFastRatio: 0, confusedRatio: 0 };
+  const counts = paceData.counts || { goodPace: 0, tooFast: 0, confused: 0 };
+  const total = paceData.totalResponses || 0;
+
+  if (total === 0) {
+    if (barGood) barGood.style.width = '100%';
+    if (barFast) barFast.style.width = '0%';
+    if (barConfused) barConfused.style.width = '0%';
+
+    if (pctGood) pctGood.textContent = '100%';
+    if (pctFast) pctFast.textContent = '0%';
+    if (pctConfused) pctConfused.textContent = '0%';
+
+    if (countGood) countGood.textContent = '0';
+    if (countFast) countFast.textContent = '0';
+    if (countConfused) countConfused.textContent = '0';
+
+    if (badge) {
+      badge.textContent = '● Baseline (Waiting for input)';
+      badge.style.color = 'var(--text-muted)';
+      badge.style.background = 'var(--bg-secondary)';
+      badge.style.borderColor = 'var(--border-color)';
+    }
+    return;
+  }
+
+  const pGood = Math.round((sentiment.goodPaceRatio || 0) * 100);
+  const pFast = Math.round((sentiment.tooFastRatio || 0) * 100);
+  const pConfused = Math.round((sentiment.confusedRatio || 0) * 100);
+
+  if (barGood) barGood.style.width = `${pGood}%`;
+  if (barFast) barFast.style.width = `${pFast}%`;
+  if (barConfused) barConfused.style.width = `${pConfused}%`;
+
+  if (pctGood) pctGood.textContent = `${pGood}%`;
+  if (pctFast) pctFast.textContent = `${pFast}%`;
+  if (pctConfused) pctConfused.textContent = `${pConfused}%`;
+
+  if (countGood) countGood.textContent = String(counts.goodPace || 0);
+  if (countFast) countFast.textContent = String(counts.tooFast || 0);
+  if (countConfused) countConfused.textContent = String(counts.confused || 0);
+
+  if (badge) {
+    switch (paceData.recommendedAction) {
+      case 'SLOW_DOWN_EXPLAIN':
+        badge.textContent = '⚠️ Explain Again (High Confusion)';
+        badge.style.color = 'var(--accent-red)';
+        badge.style.background = 'var(--accent-red-light)';
+        badge.style.borderColor = 'rgba(220, 38, 38, 0.3)';
+        break;
+      case 'SLOW_DOWN':
+        badge.textContent = '⏳ Slow Down (Pace Too Fast)';
+        badge.style.color = 'var(--accent-yellow)';
+        badge.style.background = 'rgba(234, 179, 8, 0.15)';
+        badge.style.borderColor = 'rgba(234, 179, 8, 0.3)';
+        break;
+      case 'MAINTAIN_PACE':
+        badge.textContent = '✓ Pace Is Great';
+        badge.style.color = 'var(--accent-emerald)';
+        badge.style.background = 'var(--accent-emerald-light)';
+        badge.style.borderColor = 'rgba(21, 128, 61, 0.3)';
+        break;
+      default:
+        badge.textContent = '⚖️ Balanced Pace';
+        badge.style.color = 'var(--accent-cyan)';
+        badge.style.background = 'var(--accent-cyan-light)';
+        badge.style.borderColor = 'rgba(2, 132, 199, 0.3)';
+        break;
+    }
+  }
+}

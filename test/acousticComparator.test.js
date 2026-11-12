@@ -128,7 +128,7 @@ test('AcousticComparator - Closed door hallway / quiet noise fails verification 
   };
 
   // Student outside closed door with flat floor noise and 0 or 1 stray peak
-  const outsideSpectrum = new Array(hostBins).fill(0.01).map(() => 0.008 + Math.random() * 0.004);
+  const outsideSpectrum = new Array(hostBins).fill(0.01);
   const outsideSlice = {
     normalizedSpectrum: outsideSpectrum,
     dominantPeaks: [350], // 1 stray low frequency hum

@@ -206,6 +206,83 @@ class SessionCoordinator {
   }
 
   /**
+   * Returns a student's personal attendance history and metrics for a specific course.
+   * Allows students to check their personal past records 24/7 outside lecture hours.
+   */
+  getStudentCourseAttendance(courseId, studentId) {
+    const course = PREDEFINED_COURSES[courseId];
+    if (!course) return null;
+    const sid = studentId.toString();
+
+    const studentMatch = course.students.find(s => s.studentId === sid);
+    const fullName = studentMatch ? studentMatch.fullName : `Student ${sid}`;
+
+    const lessonsHistory = [];
+    let attendedCount = 0;
+    let lateCount = 0;
+    let absentCount = 0;
+    let completedLessonsCount = 0;
+
+    for (const l of course.lessons) {
+      if (l.status === 'COMPLETED' && l.attendanceSnapshot) {
+        completedLessonsCount++;
+        const status = l.attendanceSnapshot[sid] || 'ABSENT';
+        if (status === 'PRESENT') {
+          attendedCount++;
+        } else if (status === 'LATE') {
+          attendedCount++;
+          lateCount++;
+        } else {
+          absentCount++;
+        }
+
+        lessonsHistory.push({
+          lessonId: l.lessonId,
+          lessonNumber: l.lessonNumber,
+          title: l.title,
+          date: l.date,
+          time: l.time,
+          status, // 'PRESENT' | 'LATE' | 'ABSENT'
+          isCompleted: true
+        });
+      } else {
+        // Current or scheduled lesson
+        lessonsHistory.push({
+          lessonId: l.lessonId,
+          lessonNumber: l.lessonNumber,
+          title: l.title,
+          date: l.date,
+          time: l.time,
+          status: l.status === 'LIVE_CURRENT' ? 'LIVE_NOW' : 'SCHEDULED',
+          isCompleted: false
+        });
+      }
+    }
+
+    const attendanceRate = completedLessonsCount > 0 
+      ? Math.round((attendedCount / completedLessonsCount) * 100) 
+      : 100;
+
+    return {
+      courseId: course.courseId,
+      courseName: course.courseName,
+      lecturerName: course.lecturerName,
+      room: course.room,
+      schedule: course.schedule,
+      studentId: sid,
+      fullName,
+      stats: {
+        completedLessons: completedLessonsCount,
+        attendedLessons: attendedCount,
+        lateLessons: lateCount,
+        absentLessons: absentCount,
+        attendanceRate
+      },
+      lessons: lessonsHistory
+    };
+  }
+
+  /**
    * Creates a new lecture session.
    * Default sample count set to 1 for lightweight, rapid attendance.
    */
@@ -297,7 +374,7 @@ class SessionCoordinator {
         studentId: s.studentId.toString(),
         fullName: s.fullName,
         email: s.email || `${s.studentId}@uni.edu`,
-        status: 'ABSENT', // Default is ABSENT (לא נוכח)
+        status: 'ABSENT', // Default is ABSENT
         checkpoints: {},
         passedCount: 0,
         averageConfidence: 0,
