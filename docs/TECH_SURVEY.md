@@ -24,7 +24,7 @@ Every proposed technology was empirically evaluated against the web sandbox, cla
 ### 1. HTML5 Web Audio API (`AnalyserNode`)
 * **Reality Check**: Tested across iOS 16.4+ (Safari) and Android Chrome. Disabling OS audio processing (`echoCancellation: false, noiseSuppression: false, autoGainControl: false`) delivers raw room harmonics (AC hum, lighting, room reverb).
 * **Speed & Resolution**: 512-bin FFT executes in **$< 4.2\text{ms}$** in browser JS; audio tracks are terminated immediately (`stream.getTracks().forEach(t => t.stop())`).
-* **Cross-Device Physical Frequency Alignment**: Normalizing spectra into standard physical frequency bands ($150\text{Hz}$–$2000\text{Hz}$) neutralizes hardware `sampleRate` differences (48kHz PC vs 44.1kHz Mobile) and guarantees robust in-room propagation up to 30m with strict hallway rejection.
+* **Cross-Device Physical Frequency Alignment**: Normalizing spectra into standard physical frequency bands ($150\text{Hz}$–$2000\text{Hz}$) neutralizes hardware `sampleRate` differences (48kHz PC vs 44.1kHz Mobile) and guarantees robust in-room propagation up to 30m with strict remote spoof rejection.
 
 ### 2. PWA Web Push (`PushManager`)
 * **Reality Check**: On Android Chrome, works natively. On iOS Safari, strictly requires **"Add to Home Screen"** (`display-mode: standalone`, supported in iOS 16.4+). 

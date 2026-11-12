@@ -148,6 +148,19 @@
         <div class="text-subtle" style="font-size: 0.78rem; margin-top: 0.25rem;">PIN: <strong id="standbyPinDisplay" class="text-emerald" style="font-family: var(--font-mono); font-weight: 800;">----</strong></div>
       </div>
 
+      <!-- Push Notification Status / Permission Banner -->
+      <div id="pushNotificationBanner" style="background: var(--bg-secondary); border: 1px solid var(--accent-cyan); border-radius: 12px; padding: 0.9rem 1rem; margin-bottom: 1.2rem; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 0.8rem;">
+        <div>
+          <div style="font-size: 0.88rem; font-weight: 700; color: var(--text-main);" id="pushNotificationTitle">🔔 התראות פוש (רטט וצלצול)</div>
+          <div class="text-subtle" style="font-size: 0.72rem; margin-top: 0.15rem;" id="pushNotificationStatusText">
+            אפשר התראות כדי לקבל התראת פוש כשהמרצה מפעיל נוכחות
+          </div>
+        </div>
+        <button id="enablePushNotificationsBtn" type="button" class="btn btn-cyan" style="font-size: 0.78rem; padding: 0.45rem 0.75rem; white-space: nowrap; font-weight: 700;">
+          הפעל התראות
+        </button>
+      </div>
+
       <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 1.2rem; text-align: left; margin-bottom: 1.5rem;">
         <p style="font-size: 0.85rem; color: var(--text-muted); line-height: 1.6;">
           • <strong>Phone stays locked in pocket:</strong> Microphone is OFF 100% of the time.<br>

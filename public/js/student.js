@@ -28,6 +28,15 @@ document.addEventListener('DOMContentLoaded', () => {
   initSocket();
   setupEventListeners();
 
+  // Register Service Worker for PWA & background Push Notifications
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').then((reg) => {
+      console.log('EduFlow Service Worker registered:', reg.scope);
+    }).catch((err) => {
+      console.warn('Service Worker registration failed:', err);
+    });
+  }
+
   // Pre-fill PIN if in query params (e.g. from QR code)
   const urlParams = new URLSearchParams(window.location.search);
   const pinFromUrl = urlParams.get('pin');
@@ -365,7 +374,33 @@ function setupEventListeners() {
       e.preventDefault();
       const pinInput = document.getElementById('inputPin');
       const pin = pinInput ? pinInput.value.trim() : '';
+
+      // Prompt for notifications on user click gesture if not already decided
+      if ('Notification' in window && Notification.permission === 'default') {
+        try {
+          Notification.requestPermission().then(() => updateNotificationBannerState());
+        } catch (err) { }
+      }
+
       joinLectureWithPin(pin);
+    });
+  }
+
+  // Push Notifications Enable Button
+  const enableNotifBtn = document.getElementById('enablePushNotificationsBtn');
+  if (enableNotifBtn) {
+    enableNotifBtn.addEventListener('click', async () => {
+      if ('Notification' in window) {
+        try {
+          const res = await Notification.requestPermission();
+          updateNotificationBannerState();
+          if (res === 'granted') {
+            playCheckpointChime();
+          }
+        } catch (err) {
+          console.warn('Could not request notification permission:', err);
+        }
+      }
     });
   }
 
@@ -517,6 +552,7 @@ async function joinLectureWithPin(pin) {
     document.getElementById('studentHubScreen').style.display = 'none';
     document.getElementById('studentLoginScreen').style.display = 'none';
     document.getElementById('studentStandbyScreen').style.display = 'block';
+    updateNotificationBannerState();
 
     document.getElementById('standbyStudentName').textContent = studentInfo.fullName;
     document.getElementById('standbyPinDisplay').textContent = currentPin;
@@ -642,12 +678,18 @@ function onCheckpointTriggered(checkpointData) {
     return;
   }
 
-  // Trigger Haptic Vibration
+  // 1. Play Audible Alert Chime
+  playCheckpointChime();
+
+  // 2. Trigger Haptic Vibration
   if (navigator.vibrate) {
-    navigator.vibrate([200, 100, 200, 100, 400]);
+    navigator.vibrate([300, 150, 300, 150, 500]);
   }
 
-  // Switch UI to active checkpoint modal
+  // 3. Dispatch System Notification (Lock Screen / Notification Bar)
+  dispatchSystemNotification(checkpointData);
+
+  // 4. Switch UI to active checkpoint modal
   document.getElementById('studentStandbyScreen').style.display = 'none';
   document.getElementById('studentCheckpointScreen').style.display = 'block';
   document.getElementById('checkpointPromptView').style.display = 'block';
@@ -655,6 +697,121 @@ function onCheckpointTriggered(checkpointData) {
   document.getElementById('checkpointResultView').style.display = 'none';
 
   document.getElementById('checkpointNumberTitle').textContent = `Attendance Check #${checkpointData.checkpointIndex}`;
+}
+
+/**
+ * Dispatches a native browser/OS push notification banner
+ */
+function dispatchSystemNotification(checkpointData) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+
+  const title = `EduFlow: בדיקת נוכחות פעילה! ⚡`;
+  const options = {
+    body: `המרצה פתח בדיקת נוכחות (#${checkpointData.checkpointIndex}) - היכנס לדגימת נוכחות (45 שניות)!`,
+    icon: '/docs/assets/eduflow_ui_mockup.jpg',
+    badge: '/docs/assets/eduflow_ui_mockup.jpg',
+    vibrate: [300, 150, 300, 150, 500],
+    tag: 'eduflow-checkpoint',
+    renotify: true,
+    requireInteraction: true,
+    data: { url: `/student.html?pin=${currentPin || ''}` }
+  };
+
+  try {
+    if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+      navigator.serviceWorker.ready.then(reg => {
+        reg.showNotification(title, options);
+      }).catch(() => {
+        try { new Notification(title, options); } catch (e) { }
+      });
+    } else {
+      new Notification(title, options);
+    }
+  } catch (err) {
+    console.warn('Could not dispatch system notification:', err);
+  }
+}
+
+/**
+ * Plays a pleasant ascending 3-note audio chime using Web Audio API
+ */
+function playCheckpointChime() {
+  try {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return;
+    const ctx = (dspClient && dspClient.audioCtx) ? dspClient.audioCtx : new AudioContext();
+    if (ctx.state === 'suspended') {
+      ctx.resume();
+    }
+    const now = ctx.currentTime;
+    
+    // Play a friendly 3-note chord: C5 (523Hz) -> E5 (659Hz) -> G5 (784Hz)
+    const notes = [523.25, 659.25, 783.99];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + (idx * 0.12));
+      gain.gain.setValueAtTime(0, now + (idx * 0.12));
+      gain.gain.linearRampToValueAtTime(0.35, now + (idx * 0.12) + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + (idx * 0.12) + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + (idx * 0.12));
+      osc.stop(now + (idx * 0.12) + 0.36);
+    });
+  } catch (e) {
+    console.warn('Could not play audio chime:', e);
+  }
+}
+
+/**
+ * Updates UI state for the Push Notification banner on the Standby screen
+ */
+function updateNotificationBannerState() {
+  const banner = document.getElementById('pushNotificationBanner');
+  const btn = document.getElementById('enablePushNotificationsBtn');
+  const statusText = document.getElementById('pushNotificationStatusText');
+  const title = document.getElementById('pushNotificationTitle');
+  if (!banner) return;
+
+  if (!('Notification' in window)) {
+    banner.style.display = 'none';
+    return;
+  }
+
+  if (Notification.permission === 'granted') {
+    banner.style.borderColor = 'rgba(21, 128, 61, 0.4)';
+    banner.style.background = 'var(--accent-emerald-light)';
+    if (title) title.innerHTML = '🔔 התראות פוש פעילות ✓';
+    if (statusText) statusText.textContent = 'הטלפון ירטוט ויצלצל בכיס כשהמרצה בודק נוכחות';
+    if (btn) {
+      btn.textContent = 'פעיל ✓';
+      btn.className = 'btn btn-outline';
+      btn.style.borderColor = 'var(--accent-emerald)';
+      btn.style.color = 'var(--accent-emerald)';
+      btn.disabled = true;
+    }
+  } else if (Notification.permission === 'denied') {
+    banner.style.borderColor = 'rgba(220, 38, 38, 0.4)';
+    banner.style.background = 'rgba(220, 38, 38, 0.08)';
+    if (title) title.innerHTML = '🔕 התראות חסומות בדפדפן';
+    if (statusText) statusText.textContent = 'אפשר התראות בהגדרות הדפדפן כדי שהטלפון יתריע בכיס';
+    if (btn) {
+      btn.textContent = 'חסום 🔒';
+      btn.disabled = true;
+    }
+  } else {
+    banner.style.borderColor = 'var(--accent-cyan)';
+    banner.style.background = 'var(--bg-secondary)';
+    if (title) title.innerHTML = '🔔 הפעל התראות פוש (מומלץ)';
+    if (statusText) statusText.textContent = 'קבל רטט וצלצול במסך הנעילה כשהמרצה בודק נוכחות';
+    if (btn) {
+      btn.textContent = 'הפעל עכשיו';
+      btn.className = 'btn btn-cyan';
+      btn.disabled = false;
+    }
+  }
 }
 
 function onCheckpointClosed(stoppedByLecturer) {

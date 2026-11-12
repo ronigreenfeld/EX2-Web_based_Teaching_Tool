@@ -3,7 +3,7 @@
  * Provides offline shell caching and Web Push listener.
  */
 
-const CACHE_NAME = 'eduflow-cache-v1';
+const CACHE_NAME = 'eduflow-cache-v2';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

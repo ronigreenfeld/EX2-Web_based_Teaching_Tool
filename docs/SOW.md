@@ -1,30 +1,55 @@
 # Statement of Work (SOW)
 ## Project: EduFlow – Web-Based Classroom Teaching Suite
-**Target Phase:** Phase 1 – Autonomous Acoustic Attendance System | **Date:** November 2026
+**Target Phase:** EduFlow Unified Classroom Platform (Phase 1: Verification & Phase 2: Live Engagement) | **Date:** November 2026
 
 ---
 
 ## 1. Project Objective
 
-Develop and demonstrate an autonomous, web-based classroom attendance verification system (**EduFlow**) operating under the **KISS** principle. The system verifies in-room physical presence via **Ambient Acoustic Room Fingerprinting** and **PWA On-Demand Web Push**, completely replacing paper roll-calls and easily spoofed QR codes, and delivers an instant online/offline Excel/CSV spreadsheet.
+Develop and demonstrate a unified, web-based classroom teaching suite (**EduFlow**) operating under the **KISS** principle. The system combines autonomous in-room physical presence verification (via **Ambient Acoustic Room Fingerprinting** and **PWA On-Demand Web Push**) with frictionless **Real-Time Classroom Engagement** (Anonymous/Public Q&A backchannel with upvoting, in-situ micro-polls with live animated charts, dynamic word clouds, and a discreet pace feedback meter), completely replacing fragmented single-purpose tools with a single cohesive session.
 
 ---
 
-## 2. Scope Boundaries (Phase 1)
+## 2. Scope Boundaries
 
 ### In-Scope (Deliverables):
-1. **Lecturer Web Dashboard**: Session creator, automated random scheduler, live acoustic monitor, real-time verified roster, and 1-click Excel/CSV exporter.
-2. **Student Mobile PWA**: Zero-install standalone web app with iOS installation gate, Web Push notification receiver, 3-second raw audio FFT sampler, and instant verification feedback.
-3. **Acoustic Matching Engine**: In-memory 45-second Rolling Buffer on host, Peak Matching, and Cosine Similarity calculation ($\ge 65\%$ threshold).
-4. **Anti-Proxy & Quorum Rules**: Single device token enforcement (soft device binding) and quorum tolerance (e.g., 2 of 3 samples for full attendance).
-5. **Classroom Live Demo**: 10-minute end-to-end presentation showing in-room verification, hallway rejection, and spreadsheet export.
+1. **Lecturer Web Dashboard**:
+   - Unified session creator (single 4-digit PIN + QR code) for both attendance and engagement.
+   - Automated random acoustic scheduler, live spectral monitor, real-time verified roster, and 1-click Excel/CSV exporter.
+   - In-situ poll launcher with countdown timer, correct-answer toggling, and real-time distribution charts (`Chart.js`).
+   - Moderated Q&A backchannel console (sort by upvotes, pin urgent queries, dismiss answered).
+   - Discreet, 5-minute decaying pace and comprehension meter (strictly visible to lecturer).
+2. **Student Mobile PWA**:
+   - Zero-install standalone web application with iOS installation gate (`display-mode: standalone`).
+   - Background Web Push notification receiver and 3-second raw audio FFT sampler.
+   - Real-time Q&A interface with public/anonymous submission toggle and upvote button.
+   - Modal overlay for live micro-polls, pop quizzes, and word-cloud keyword submissions.
+   - 3-button silent pace feedback widget (*Too Fast*, *Confused*, *Good Pace*).
+3. **Acoustic Matching Engine**:
+   - In-memory 45-second Rolling Buffer on host.
+   - Dual-band spectral correlation (Low: 150–450Hz, Mid-High: 500–2200Hz).
+   - Spectral attenuation gate (rejects muffled or non-in-room acoustic signals).
+   - Cosine similarity threshold ($\ge 65\%$) and peak overlap ratio calculation.
+4. **Interactive Engagement Engines**:
+   - `QAManager`: In-memory deduplicated upvoting, descending ranking, anonymous author masking, and SQLite persistence.
+   - `PollEngine`: Dynamic question broadcast, 30-second countdown enforcement, real-time vote tallying, and single-vote protection.
+   - `PaceMeter`: Silent 3-state student pace ingestion, anonymous aggregation, and 5-minute exponential rolling decay window.
+5. **Anti-Proxy & Quorum Rules**:
+   - Single device token enforcement (soft device binding) preventing credential sharing.
+   - Quorum rule (e.g., passing $\ge 2$ of 3 samples for full attendance credit).
+6. **Persistent Course Forum**:
+   - Asynchronous storage of lecture Q&A threads and poll statistics in SQLite.
+   - Client-side `IndexedDB` caching for offline study and post-lecture review.
+7. **Classroom Live Demo**:
+   - 10-minute end-to-end presentation demonstrating room setup, in-room acoustic verification vs. remote spoof rejection, live student Q&A upvoting, an in-situ micro-poll with real-time chart animation, and 1-click spreadsheet export.
 
 ### Out-of-Scope (Explicit Exclusions):
 * No biometric data collection (facial recognition, fingerprinting).
 * No continuous 90-minute audio listening or voice recording.
 * No native app store binaries (iOS App Store / Google Play).
 * No proprietary hardware beacons (BLE beacons, room sensors).
-* No deep LMS integrations (Moodle, Blackboard API hooks).
+* No deep LMS vendor lock-in (future export stubs only).
+* *Future Stubs (Phase 3)*: Multimodal lecture video summarization (`MLVideoSummarizer`) and automated homework assessment (`LLMReviewEngine`).
 
 ---
 
@@ -38,7 +63,7 @@ Develop and demonstrate an autonomous, web-based classroom attendance verificati
 | **M4** | Use Cases & Client Stories (`USE_CASES.md`) | **Complete** |
 | **M5** | Architecture & Low-Level Design (`ARCHITECTURE.md`) | **Complete** |
 | **M6** | Testing Strategy & Traceability (`TESTING_STRATEGY.md`) | **Complete** |
-| **M7** | Working Demo Web Application (KISS Stack) | **Next** |
+| **M7** | Working Demo Web Application (KISS Stack - Unified Platform) | **Next** |
 | **M8** | Live Classroom Demonstration (10 Minutes) | **Next** |
 
 ---
@@ -55,3 +80,6 @@ Develop and demonstrate an autonomous, web-based classroom attendance verificati
 | **iOS Push Restriction** | **PWA Gate** blocks entry until user performs "Add to Home Screen" (`display-mode: standalone`). |
 | **Offline Hall Blackout** | Verbal instructor prompt; foreground PWA execution + `IndexedDB` store-and-forward. |
 | **Microphone Gain Discrepancy** | Match normalized relative frequency peaks and spectral shapes rather than raw sound amplitudes. |
+| **Q&A Spam & Upvote Manipulation** | Client token deduplication limits each user to 1 upvote per question; lecturer maintains instant pin/dismiss controls. |
+| **Poll Concurrency & Race Conditions** | In-memory atomic counters in `PollEngine` enforce single-vote per student token with monotonic timestamp checks. |
+| **Pace Meter Peer Pressure** | Feedback is 100% anonymous, visible *exclusively* on lecturer dashboard, and auto-decays over 5 minutes. |

@@ -183,13 +183,7 @@ class AudioDSPClient {
 
     // Sort by weighted energy descending and pick top K
     peaks.sort((a, b) => b.energy - a.energy);
-    const topPeaks = peaks.slice(0, topK).map(p => p.freqHz);
-
-    // Fallback if room was quiet
-    while (topPeaks.length < topK) {
-      topPeaks.push(180 + (topPeaks.length * 150));
-    }
-    return topPeaks;
+    return peaks.slice(0, topK).map(p => p.freqHz);
   }
 
   /**
@@ -218,18 +212,9 @@ class AudioDSPClient {
    * Synthetic ambient room spectrum fallback.
    */
   generateSyntheticSlice() {
-    const bins = 128;
-    const spectrum = new Array(bins).fill(0);
-    // Baseline room harmonics (50Hz hum, 120Hz ballast)
-    spectrum[2] = 0.85; // ~50Hz
-    spectrum[5] = 0.65; // ~120Hz
-    spectrum[11] = 0.40; // ~240Hz
-    for (let i = 0; i < bins; i++) {
-      spectrum[i] = Math.max(0, spectrum[i] + (Math.random() * 0.08));
-    }
     return {
-      spectrum,
-      peaks: [50, 120, 240, 360, 520]
+      spectrum: new Array(128).fill(0),
+      peaks: []
     };
   }
 }

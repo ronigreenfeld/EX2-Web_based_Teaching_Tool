@@ -112,3 +112,68 @@ test('AcousticComparator - Cross-device Sample Rate alignment (48kHz Host vs 44.
   assert.ok(result.confidenceScore >= 75, `Confidence was ${result.confidenceScore}, expected >= 75`);
 });
 
+test('AcousticComparator - Closed door hallway / quiet noise fails verification (< 30% confidence)', () => {
+  const comparator = new AcousticComparator({ cosineThreshold: 0.60, confidenceThreshold: 60, freqToleranceHz: 120 });
+
+  // Host in room playing lecture / TV audio with prominent peaks
+  const hostBins = 256;
+  const hostSpectrum = new Array(hostBins).fill(0.01);
+  hostSpectrum[5] = 0.75;
+  hostSpectrum[11] = 0.65;
+  hostSpectrum[16] = 0.55;
+  const hostSlice = {
+    normalizedSpectrum: hostSpectrum,
+    dominantPeaks: [469, 1031, 1500],
+    sampleRate: 48000
+  };
+
+  // Student outside closed door with flat floor noise and 0 or 1 stray peak
+  const outsideSpectrum = new Array(hostBins).fill(0.01).map(() => 0.008 + Math.random() * 0.004);
+  const outsideSlice = {
+    normalizedSpectrum: outsideSpectrum,
+    dominantPeaks: [350], // 1 stray low frequency hum
+    sampleRate: 44100
+  };
+
+  const result = comparator.compare(outsideSlice, hostSlice);
+
+  assert.strictEqual(result.isVerified, false, 'Student outside closed door must fail verification');
+  assert.strictEqual(result.status, 'ACOUSTIC_MISMATCH');
+  assert.ok(result.confidenceScore < 30, `Confidence was ${result.confidenceScore}%, expected < 30%`);
+  assert.ok(result.cosineSimilarity < 0.35, `Spectral correlation was ${result.cosineSimilarity}, expected < 0.35`);
+});
+
+test('AcousticComparator - Heavy exterior door muffled bass leakage fails (< 30% confidence)', () => {
+  const comparator = new AcousticComparator({ cosineThreshold: 0.60, confidenceThreshold: 60, freqToleranceHz: 120 });
+
+  // Host in room: TV audio with low base AND mid-high formants (375Hz, 937Hz, 1500Hz)
+  const hostBins = 256;
+  const hostSpectrum = new Array(hostBins).fill(0.01);
+  hostSpectrum[2] = 0.85;  // 375Hz (Low)
+  hostSpectrum[5] = 0.75;  // 937Hz (Mid)
+  hostSpectrum[8] = 0.65;  // 1500Hz (High)
+  const hostSlice = {
+    normalizedSpectrum: hostSpectrum,
+    dominantPeaks: [375, 937, 1500],
+    sampleRate: 48000
+  };
+
+  // Student outside heavy door: Low bass (344Hz) leaked and amplified by AGC, but 937Hz and 1500Hz blocked!
+  const outsideSpectrum = new Array(hostBins).fill(0.005);
+  outsideSpectrum[2] = 0.80; // Leaked bass
+  const outsideSlice = {
+    normalizedSpectrum: outsideSpectrum,
+    dominantPeaks: [344], // Only the leaked low bass
+    sampleRate: 44100
+  };
+
+  const result = comparator.compare(outsideSlice, hostSlice);
+
+  assert.strictEqual(result.isVerified, false, 'Student outside heavy door must fail verification');
+  assert.strictEqual(result.status, 'ACOUSTIC_MISMATCH');
+  assert.ok(result.confidenceScore <= 28, `Confidence was ${result.confidenceScore}%, expected <= 28%`);
+  assert.ok(result.reason.includes('Muffled acoustic profile'), `Reason was: ${result.reason}`);
+});
+
+
+

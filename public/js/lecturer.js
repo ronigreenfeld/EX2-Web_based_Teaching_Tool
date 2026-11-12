@@ -742,24 +742,28 @@ async function triggerCheckpoint() {
 
   // Auto-activate microphone for the duration of this checkpoint
   const micBadge = document.getElementById('hostMicStatusBadge');
-  if (micBadge) {
-    micBadge.textContent = '🎤 Mic Active (Streaming Room Harmonics)';
-    micBadge.className = 'badge-status badge-present';
-  }
-
   try {
     const micGranted = await dspClient.requestRawMicrophone();
     if (micGranted) {
+      if (micBadge) {
+        micBadge.textContent = '🎤 Mic Active (Streaming Room Harmonics)';
+        micBadge.className = 'badge-status badge-present';
+      }
       startCanvasVisualizer();
     } else {
-      console.warn('Microphone permission not granted or mic unavailable. Fallback anchor active.');
+      console.warn('Microphone permission not granted or mic unavailable.');
       if (micBadge) {
-        micBadge.textContent = '⚠️ Mic Unavailable (Using Acoustic Anchor)';
-        micBadge.className = 'badge-status badge-pending';
+        micBadge.textContent = '❌ Mic Blocked / Inactive! Allow mic in browser';
+        micBadge.className = 'badge-status badge-absent';
       }
+      alert('⚠️ שים לב: המיקרופון של המרצה חסום או אינו זמין בדפדפן!\nיש ללחוץ על סמל המנעול/הגדרות ליד כתובת האתר ולאשר גישה למיקרופון.');
     }
   } catch (err) {
     console.warn('Error starting mic:', err);
+    if (micBadge) {
+      micBadge.textContent = '❌ Mic Error';
+      micBadge.className = 'badge-status badge-absent';
+    }
   }
 
   dspClient.startAcousticAnchor(120);

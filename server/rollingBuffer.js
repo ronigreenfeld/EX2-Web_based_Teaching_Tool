@@ -20,6 +20,7 @@ class RollingBufferManager {
 
   stop() {
     this.isActive = false;
+    this.slices = [];
   }
 
   /**
@@ -54,8 +55,11 @@ class RollingBufferManager {
     });
 
     if (matching.length === 0) {
-      // Fallback: return the closest slice in time
+      // Fallback: only permit fallback if within 5 seconds of the most recent host slice
       const fallback = this.slices[this.slices.length - 1];
+      if (!fallback || Math.abs(stopMs - fallback.timestamp) > 5000) {
+        return null; // Host is not actively streaming
+      }
       return {
         timestampStart: startMs,
         timestampStop: stopMs,

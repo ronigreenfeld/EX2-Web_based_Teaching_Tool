@@ -290,6 +290,19 @@ app.post('/api/attendance/verify', (req, res) => {
   const session = coordinator.getSessionByPin(pin);
   if (!session) return res.status(404).json({ error: 'Session not found' });
 
+  // Guard: Checkpoint must be actively open
+  if (!session.activeCheckpointOpen) {
+    const closedResult = {
+      isVerified: false,
+      cosineSimilarity: 0.0,
+      peakOverlapRatio: 0.0,
+      confidenceScore: 0,
+      status: 'CHECKPOINT_CLOSED',
+      reason: 'No active attendance check window on lecturer host'
+    };
+    return res.json(closedResult);
+  }
+
   if (isSimulatedHallway) {
     const mismatchResult = {
       isVerified: false,
@@ -314,6 +327,27 @@ app.post('/api/attendance/verify', (req, res) => {
   const normalizedStart = (timestampStart || Date.now() - 3000) + serverTimeOffset;
   const normalizedStop = (timestampStop || Date.now()) + serverTimeOffset;
   const hostSlice = buffer.extractMatchingSlice(normalizedStart, normalizedStop);
+
+  // Guard: Host must be actively recording / streaming acoustic slices
+  if (!hostSlice || !hostSlice.normalizedSpectrum || hostSlice.normalizedSpectrum.length === 0) {
+    const noHostResult = {
+      isVerified: false,
+      cosineSimilarity: 0.0,
+      peakOverlapRatio: 0.0,
+      confidenceScore: 0,
+      status: 'ACOUSTIC_MISMATCH',
+      reason: 'Lecturer microphone is inactive / host not streaming room audio'
+    };
+    coordinator.recordVerification(pin, {
+      studentId,
+      checkpointIndex,
+      isVerified: false,
+      confidenceScore: 0,
+      timestamp: Date.now()
+    });
+    io.to(`session_${pin}`).emit('roster_updated', coordinator.getRosterArray(pin));
+    return res.json(noHostResult);
+  }
 
   const studentSlice = { dominantPeaks, normalizedSpectrum, sampleRate };
   const comparison = comparator.compare(studentSlice, hostSlice);
@@ -408,6 +442,8 @@ io.on('connection', (socket) => {
 
     const timerId = setTimeout(() => {
       session.activeCheckpointOpen = false;
+      const buffer = buffers.get(pin);
+      if (buffer) buffer.stop();
       activeCheckpointTimers.delete(pin);
       io.to(`session_${pin}`).emit('checkpoint_closed', { checkpointIndex });
     }, durationSeconds * 1000);
@@ -418,6 +454,10 @@ io.on('connection', (socket) => {
   socket.on('stop_checkpoint', ({ pin }) => {
     const session = coordinator.getSessionByPin(pin);
     if (!session) return;
+
+    session.activeCheckpointOpen = false;
+    const buffer = buffers.get(pin);
+    if (buffer) buffer.stop();
 
     if (activeCheckpointTimers.has(pin)) {
       clearTimeout(activeCheckpointTimers.get(pin));
