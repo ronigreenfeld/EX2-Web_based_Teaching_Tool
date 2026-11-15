@@ -255,6 +255,21 @@ test('AcousticComparator (Waterfall) - Chord Local SNR Detection: +9dB peaks pas
   const muffledResult = comparator.detectChordPeaks(muffledDb, sampleRate, fftSize, [1850, 2450, 3100], 7.5);
   assert.strictEqual(muffledResult.isVerified, false, 'Muffled tones < 7.5dB must fail');
   assert.strictEqual(muffledResult.detectedCount, 0);
+
+  // 3. Cross-classroom wall leakage: 1850Hz leaks through doorway, 2450Hz attenuated, 3100Hz weak peak (-77dB) with dropped floor
+  const crossClassroomDb = new Float32Array(2048).fill(-85.0);
+  for (let i = bin1850 - 32; i <= bin1850 + 32; i++) crossClassroomDb[i] = -75.33;
+  crossClassroomDb[bin1850] = -65.2; // Peak -65.2dB, Floor -75.33dB -> SNR 10.13dB
+
+  for (let i = bin2450 - 32; i <= bin2450 + 32; i++) crossClassroomDb[i] = -83.91;
+  crossClassroomDb[bin2450] = -81.34; // Peak -81.34dB, Floor -83.91dB -> SNR 2.57dB (blocked)
+
+  for (let i = bin3100 - 32; i <= bin3100 + 32; i++) crossClassroomDb[i] = -90.12;
+  crossClassroomDb[bin3100] = -77.07; // Peak -77.07dB, Floor -90.12dB -> SNR 13.05dB (weak peak, fails power gate)
+
+  const crossClassroomResult = comparator.detectChordPeaks(crossClassroomDb, sampleRate, fftSize, [1850, 2450, 3100], 5.0, -70.0);
+  assert.strictEqual(crossClassroomResult.isVerified, false, 'Adjacent classroom behind wall must be rejected');
+  assert.strictEqual(crossClassroomResult.detectedCount, 1, 'Only 1850Hz meets both SNR and -70dB in-room power gate');
 });
 
 test('AcousticComparator (Waterfall) - End-to-End Waterfall: Early exit on Stage 1, promotion to Stage 2 on silence', () => {

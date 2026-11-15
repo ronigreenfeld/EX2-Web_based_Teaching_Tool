@@ -462,11 +462,12 @@ app.post('/api/attendance/verify', (req, res) => {
       sampleRate || 48000,
       fftSize || 4096,
       [1850, 2450, 3100],
-      5.0
+      5.0,
+      -70.0
     );
 
     const isVerified = chordResult.isVerified;
-    const confidenceScore = isVerified ? 95 : 25;
+    const confidenceScore = isVerified ? 95 : 20;
     const stage2Result = {
       isVerified,
       stage: 2,
@@ -476,14 +477,17 @@ app.post('/api/attendance/verify', (req, res) => {
       chordResult,
       status: isVerified ? 'STAGE_2_VERIFIED' : 'ACOUSTIC_MISMATCH',
       reason: isVerified ?
-        `Harmonic beacon chord verified (${chordResult.detectedCount}/3 tones above 5.0dB local SNR)` :
-        `Beacon chord not detected in classroom audio (${chordResult.detectedCount}/3 tones)`,
+        `Harmonic beacon chord verified (${chordResult.detectedCount}/3 in-room tones above -70.0dB power gate)` :
+        `Beacon chord not detected in classroom audio (${chordResult.detectedCount}/3 in-room tones)`,
       debugDetails: {
         verificationMode,
         detectedCount: chordResult.detectedCount,
         targetCount: 3,
         snrDetails: chordResult.snrDetails,
-        minSnrDb: 5.0
+        minSnrDb: 5.0,
+        minPeakDb: -70.0,
+        powerSpreadOk: chordResult.powerSpreadOk,
+        powerSpreadDb: chordResult.powerSpreadDb
       }
     };
 

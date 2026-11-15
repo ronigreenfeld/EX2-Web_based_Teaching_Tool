@@ -1232,11 +1232,19 @@ function showVerificationResult(result) {
     metricDetail = `Pearson Correlation r = ${(result.correlation !== undefined ? (result.correlation * 100).toFixed(1) + '%' : (debugDetails.pearsonR !== undefined ? (debugDetails.pearsonR * 100).toFixed(1) + '%' : 'N/A'))} (Threshold ≥ 60%)`;
   } else if (result.method === 'HARMONIC_BEACON_CHORD') {
     const tonesCount = debugDetails.detectedCount !== undefined ? debugDetails.detectedCount : 0;
-    metricDetail = `Beacon Tones Detected: ${tonesCount}/3 (Local SNR ≥ 5.0dB on 1850Hz, 2450Hz, 3100Hz)`;
+    const minSnr = debugDetails.minSnrDb !== undefined ? debugDetails.minSnrDb : 5.0;
+    const minPeak = debugDetails.minPeakDb !== undefined ? debugDetails.minPeakDb : -70.0;
+    metricDetail = `Beacon Tones Detected: ${tonesCount}/3 (In-Room Power ≥ ${minPeak}dB & SNR ≥ ${minSnr}dB)`;
     if (Array.isArray(debugDetails.snrDetails) && debugDetails.snrDetails.length > 0) {
-      const breakdown = debugDetails.snrDetails.map(d => 
-        `• ${d.freq}Hz: SNR ${d.snrDb}dB (Peak: ${d.peakDb}dB, Floor: ${d.localNoiseFloorDb}dB) ${d.detected ? '✓' : '✗'}`
-      ).join('<br>');
+      const breakdown = debugDetails.snrDetails.map(d => {
+        let note = '';
+        if (!d.detected) {
+          if (!d.isPowerOk && !d.isSnrOk) note = ' (Weak Power & SNR)';
+          else if (!d.isPowerOk) note = ` (Weak Peak < ${minPeak}dB)`;
+          else if (!d.isSnrOk) note = ` (Low SNR < ${minSnr}dB)`;
+        }
+        return `• ${d.freq}Hz: SNR ${d.snrDb}dB (Peak: ${d.peakDb}dB, Floor: ${d.localNoiseFloorDb}dB) ${d.detected ? '✓' : '✗'}${note}`;
+      }).join('<br>');
       metricDetail += `<div style="margin-top:0.35rem; padding:0.35rem; background:rgba(0,0,0,0.15); border-radius:4px; font-size:0.68rem; line-height:1.4;">${breakdown}</div>`;
     }
   } else if (result.method === 'ROOM_SPECTRAL') {

@@ -280,19 +280,23 @@ class AcousticComparator {
 
   /**
    * Stage 2 Beacon Verification:
-   * Detects local Peak Prominence (SNR) of harmonic chord frequencies in an FFT dB spectrum.
-   * Uses median local noise floor estimation to be robust against peak-hold transient elevation.
+   * Detects local Peak Prominence (SNR) and absolute in-room power of harmonic chord frequencies in an FFT dB spectrum.
+   * Requires:
+   * 1. Relative SNR >= minSnrDb (default 5.0 dB) above local median noise floor
+   * 2. Absolute in-room acoustic power peakDb >= minPeakDb (default -70.0 dB) to reject sound through walls/doors
+   * 3. Power balance across detected chord tones (spread <= 12.0 dB)
    *
    * @param {Float32Array|number[]} fftDbArray - Float32Array from getFloatFrequencyData
    * @param {number} sampleRate - Recording device sample rate (e.g. 48000)
    * @param {number} fftSize - Analyser FFT size (default 4096)
    * @param {number[]} targetFreqs - Target chord frequencies in Hz (default [1850, 2450, 3100])
    * @param {number} minSnrDb - Minimum prominence above local noise floor in dB (default 5.0)
-   * @returns {Object} { isVerified: boolean, detectedCount: number, targetCount: number, snrDetails: Array }
+   * @param {number} minPeakDb - Minimum absolute peak in-room power in dB (default -70.0)
+   * @returns {Object} { isVerified: boolean, detectedCount: number, targetCount: number, snrDetails: Array, powerSpreadOk: boolean, powerSpreadDb: number }
    */
-  detectChordPeaks(fftDbArray, sampleRate = 48000, fftSize = 4096, targetFreqs = [1850, 2450, 3100], minSnrDb = 5.0) {
+  detectChordPeaks(fftDbArray, sampleRate = 48000, fftSize = 4096, targetFreqs = [1850, 2450, 3100], minSnrDb = 5.0, minPeakDb = -70.0) {
     if (!fftDbArray || fftDbArray.length === 0) {
-      return { isVerified: false, detectedCount: 0, targetCount: targetFreqs.length, snrDetails: [] };
+      return { isVerified: false, detectedCount: 0, targetCount: targetFreqs.length, snrDetails: [], powerSpreadOk: true, powerSpreadDb: 0 };
     }
 
     const binWidth = sampleRate / fftSize;
@@ -302,7 +306,7 @@ class AcousticComparator {
     for (const freq of targetFreqs) {
       const targetBin = Math.round(freq / binWidth);
       if (targetBin < 35 || targetBin >= fftDbArray.length - 35) {
-        snrDetails.push({ freq, detected: false, snrDb: 0 });
+        snrDetails.push({ freq, detected: false, isSnrOk: false, isPowerOk: false, snrDb: 0, peakDb: -100, localNoiseFloorDb: -100 });
         continue;
       }
 
@@ -324,7 +328,11 @@ class AcousticComparator {
       const midIdx = Math.floor(noiseValues.length / 2);
       const localNoiseFloorDb = noiseValues.length > 0 ? noiseValues[midIdx] : -75;
       const snrDb = peakDb - localNoiseFloorDb;
-      const detected = (snrDb >= minSnrDb);
+
+      // Both relative SNR and absolute in-room acoustic power must meet threshold
+      const isSnrOk = (snrDb >= minSnrDb);
+      const isPowerOk = (peakDb >= minPeakDb);
+      const detected = isSnrOk && isPowerOk;
 
       if (detected) detectedCount++;
       snrDetails.push({
@@ -332,16 +340,34 @@ class AcousticComparator {
         peakDb: parseFloat(peakDb.toFixed(2)),
         localNoiseFloorDb: parseFloat(localNoiseFloorDb.toFixed(2)),
         snrDb: parseFloat(snrDb.toFixed(2)),
+        isSnrOk,
+        isPowerOk,
         detected
       });
     }
 
-    // Pass if at least 2 target frequencies achieve SNR >= minSnrDb
-    const isVerified = (detectedCount >= 2);
+    // Check chord balance: if 2 or more tones detected, their power spread must not exceed 12dB
+    const detectedTones = snrDetails.filter(d => d.detected);
+    let powerSpreadOk = true;
+    let powerSpreadDb = 0;
+    if (detectedTones.length >= 2) {
+      const peaks = detectedTones.map(d => d.peakDb);
+      powerSpreadDb = parseFloat((Math.max(...peaks) - Math.min(...peaks)).toFixed(2));
+      if (powerSpreadDb > 12.0) {
+        powerSpreadOk = false;
+      }
+    }
+
+    // Pass if at least 2 target frequencies achieve both SNR and absolute power, and chord balance is preserved
+    const isVerified = (detectedCount >= 2 && powerSpreadOk);
     return {
       isVerified,
       detectedCount,
       targetCount: targetFreqs.length,
+      powerSpreadOk,
+      powerSpreadDb,
+      minSnrDb,
+      minPeakDb,
       snrDetails
     };
   }
@@ -373,7 +399,8 @@ class AcousticComparator {
         stage2Payload.sampleRate || 48000,
         stage2Payload.fftSize || 4096,
         [1850, 2450, 3100],
-        7.5
+        5.0,
+        -70.0
       );
       if (chordResult.isVerified) {
         return {
@@ -383,7 +410,7 @@ class AcousticComparator {
           method: 'HARMONIC_BEACON_CHORD',
           chordResult,
           status: 'STAGE_2_VERIFIED',
-          reason: `Harmonic beacon chord verified (${chordResult.detectedCount}/3 tones above 7.5dB SNR)`
+          reason: `Harmonic beacon chord verified (${chordResult.detectedCount}/3 in-room tones above -70.0dB power gate)`
         };
       }
     }
