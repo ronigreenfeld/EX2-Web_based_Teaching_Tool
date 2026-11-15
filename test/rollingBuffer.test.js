@@ -22,7 +22,7 @@ test('RollingBufferManager - Ingests slices and limits capacity to window durati
 });
 
 test('RollingBufferManager - Extracts matching slice for specific student timestamp window', () => {
-  const buffer = new RollingBufferManager(45);
+  const buffer = new RollingBufferManager(25);
   buffer.start();
 
   const baseTime = 2000000;

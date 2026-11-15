@@ -175,5 +175,123 @@ test('AcousticComparator - Heavy exterior door muffled bass leakage fails (< 30%
   assert.ok(result.reason.includes('Muffled acoustic profile'), `Reason was: ${result.reason}`);
 });
 
+test('AcousticComparator (Waterfall) - Scale Invariance: 10x volume difference yields correlation ~ 1.0', () => {
+  const comparator = new AcousticComparator();
+
+  // Synthetic 60-frame speech cadence envelope (syllables and pauses)
+  const baseEnvelope = [];
+  for (let i = 0; i < 60; i++) {
+    const syllable = Math.sin(i * 0.4) > 0 ? (Math.sin(i * 0.4) * 0.8 + 0.2) : 0.05;
+    baseEnvelope.push(syllable);
+  }
+
+  // Student 15m away: 10x lower amplitude (volume attenuation)
+  const studentEnvelope = baseEnvelope.map(v => v * 0.10);
+
+  const r = comparator.correlateSpeechEnvelopes(studentEnvelope, baseEnvelope, 3);
+  assert.ok(r >= 0.98, `Correlation was ${r}, expected >= 0.98`);
+});
+
+test('AcousticComparator (Waterfall) - Acoustic & Network Lag Tolerance: 2 frames shift (100ms) passes r >= 0.60', () => {
+  const comparator = new AcousticComparator();
+
+  const hostEnvelope = [];
+  for (let i = 0; i < 60; i++) {
+    const val = (i % 8 < 5) ? 0.75 + Math.sin(i) * 0.2 : 0.05; // words and pauses
+    hostEnvelope.push(val);
+  }
+
+  // Student envelope delayed by 2 frames (100ms lag)
+  const studentEnvelope = [0.05, 0.05, ...hostEnvelope.slice(0, 58)];
+
+  const r = comparator.correlateSpeechEnvelopes(studentEnvelope, hostEnvelope, 3);
+  assert.ok(r >= 0.80, `Correlation with 2-frame lag was ${r}, expected >= 0.80`);
+});
+
+test('AcousticComparator (Waterfall) - Uncorrelated Noise Rejection: Random hallway noise fails r < 0.30', () => {
+  const comparator = new AcousticComparator();
+
+  const hostEnvelope = [];
+  for (let i = 0; i < 60; i++) {
+    hostEnvelope.push((i % 10 < 6) ? 0.9 : 0.1);
+  }
+
+  // Uncorrelated random / flat hallway noise
+  const hallwayEnvelope = [];
+  for (let i = 0; i < 60; i++) {
+    hallwayEnvelope.push(0.3 + ((i * 17) % 7) * 0.05); // Pseudorandom unrelated pattern
+  }
+
+  const r = comparator.correlateSpeechEnvelopes(hallwayEnvelope, hostEnvelope, 3);
+  assert.ok(r < 0.30, `Uncorrelated correlation was ${r}, expected < 0.30`);
+});
+
+test('AcousticComparator (Waterfall) - Chord Local SNR Detection: +9dB peaks pass, flat/muffled fail', () => {
+  const comparator = new AcousticComparator();
+  const sampleRate = 48000;
+  const fftSize = 4096;
+  const binWidth = sampleRate / fftSize; // ~11.71875 Hz
+
+  // 1. Valid spectrum with +9dB peaks at 1850Hz and 2450Hz
+  const validDb = new Float32Array(2048).fill(-75.0); // -75 dB noise floor
+  const bin1850 = Math.round(1850 / binWidth);
+  const bin2450 = Math.round(2450 / binWidth);
+  const bin3100 = Math.round(3100 / binWidth);
+
+  validDb[bin1850] = -65.0; // +10 dB SNR
+  validDb[bin2450] = -66.0; // +9 dB SNR
+  validDb[bin3100] = -74.0; // +1 dB (noisy/missed)
+
+  const validResult = comparator.detectChordPeaks(validDb, sampleRate, fftSize, [1850, 2450, 3100], 7.5);
+  assert.strictEqual(validResult.isVerified, true, 'At least 2 tones >= 7.5dB should verify');
+  assert.strictEqual(validResult.detectedCount, 2);
+
+  // 2. Muffled spectrum with weak +3dB peaks
+  const muffledDb = new Float32Array(2048).fill(-75.0);
+  muffledDb[bin1850] = -72.0; // +3 dB
+  muffledDb[bin2450] = -73.0; // +2 dB
+  muffledDb[bin3100] = -74.0; // +1 dB
+
+  const muffledResult = comparator.detectChordPeaks(muffledDb, sampleRate, fftSize, [1850, 2450, 3100], 7.5);
+  assert.strictEqual(muffledResult.isVerified, false, 'Muffled tones < 7.5dB must fail');
+  assert.strictEqual(muffledResult.detectedCount, 0);
+});
+
+test('AcousticComparator (Waterfall) - End-to-End Waterfall: Early exit on Stage 1, promotion to Stage 2 on silence', () => {
+  const comparator = new AcousticComparator();
+
+  // Scenario A: Stage 1 active speech matches
+  const speechPattern = [];
+  for (let i = 0; i < 60; i++) speechPattern.push(Math.sin(i * 0.5) > 0 ? 0.8 : 0.1);
+
+  const stage1Pass = comparator.evaluateWaterfall(
+    { speechEnvelope: speechPattern },
+    null,
+    { speechEnvelope: speechPattern }
+  );
+  assert.strictEqual(stage1Pass.isVerified, true);
+  assert.strictEqual(stage1Pass.stage, 1);
+  assert.strictEqual(stage1Pass.method, 'SPEECH_ENVELOPE');
+
+  // Scenario B: Stage 1 silent/flat room (correlation fails), Stage 2 beacon chord succeeds
+  const flatSilence = new Array(60).fill(0.01);
+  const sampleRate = 48000;
+  const fftSize = 4096;
+  const binWidth = sampleRate / fftSize;
+  const chordDb = new Float32Array(2048).fill(-80.0);
+  chordDb[Math.round(1850 / binWidth)] = -68.0; // +12dB
+  chordDb[Math.round(2450 / binWidth)] = -69.0; // +11dB
+  chordDb[Math.round(3100 / binWidth)] = -70.0; // +10dB
+
+  const stage2Pass = comparator.evaluateWaterfall(
+    { speechEnvelope: flatSilence },
+    { fftDbArray: chordDb, sampleRate, fftSize },
+    { speechEnvelope: flatSilence }
+  );
+  assert.strictEqual(stage2Pass.isVerified, true);
+  assert.strictEqual(stage2Pass.stage, 2);
+  assert.strictEqual(stage2Pass.method, 'HARMONIC_BEACON_CHORD');
+});
+
 
 

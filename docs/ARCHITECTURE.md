@@ -66,8 +66,8 @@ flowchart TD
 | **Server** | `QABackchannelManager` | Manages real-time and post-lecture question feeds, single-vote upvote deduplication, anonymous identity masking, and thread persistence. |
 | **Server** | `PollAndQuizEngine` | Broadcasts interactive single/multi-choice polls and free-form word clouds; aggregates real-time vote distributions for live chart rendering. |
 | **Server** | `PaceMeterController` | Collects anonymous student pace sentiment (Too Fast / Confused / Good Pace); maintains a 5-minute rolling decay window visible strictly to the lecturer. |
-| **Server** | `RollingBufferManager` | In-memory 45-second circular buffer on host: continuously ingests 300ms FFT slices; composites time-aligned baseline slices for attendance verification. |
-| **Server** | `AcousticComparator` | Dual-Band DSP engine: resamples spectra (150Hz–2200Hz), enforces mid-high presence to detect barriers, and calculates Pearson correlation. |
+| **Server** | `RollingBufferManager` | In-memory 25-second circular buffer on host: continuously ingests 50ms speech energy frames + low-frequency baseline slices; composites time-aligned baseline slices for attendance verification. |
+| **Server** | `AcousticComparator` | 2-Stage Waterfall Verification Pipeline: Stage 1 evaluates Z-score normalized Speech Envelope Correlation (300Hz–2500Hz, $\pm 3$ lag tolerance, $r \ge 0.60$) + Low-Freq Room Baseline fallback (100Hz–450Hz); Stage 2 evaluates 0.4s harmonic chord beacon (1850Hz, 2450Hz, 3100Hz) with Local SNR (Peak Prominence) $\ge 7.5\text{dB}$ on $\ge 2$ frequencies. |
 | **Server** | `DeviceBindingService` | Security controller: enforces 1 active JWT device token per student ID; penalizes multi-device proxy attempts. |
 | **Server** | `PushDispatcher` | RFC 8292 VAPID service: broadcasts high-priority push events to registered Service Workers. |
 | **Server** | `SpreadsheetExporter` | Data compiler: compiles combined attendance, quiz performance, and participation metrics into `.csv` and `.xlsx` workbooks. |
@@ -133,19 +133,19 @@ classDiagram
 
     class RollingBufferManager {
         -int windowSeconds
-        -CircularQueue~AcousticSlice~ bufferQueue
-        +ingestHostSlice(timestamp: long, spectrum: Float32Array) void
-        +extractMatchingSlice(startTime: long, stopTime: long) AcousticSlice
+        -CircularQueue~EnvelopeSlice~ bufferQueue
+        +ingestHostSlice(timestamp: long, envelope: Float32Array, lowFreqBase: float) void
+        +extractMatchingSlice(startTime: long, stopTime: long) EnvelopeSlice
     }
 
     class AcousticComparator {
-        -float cosineThreshold
-        -float peakOverlapThreshold
-        -int confidenceThreshold
-        -int freqToleranceHz
-        +compare(studentSlice: AcousticSlice, hostSlice: AcousticSlice) VerificationResult
-        +calculateCosineSimilarity(vecA: Float32Array, vecB: Float32Array) float
-        +calculatePeakOverlap(peaksA: List~int~, peaksB: List~int~) float
+        -float speechEnvelopeThreshold
+        -float localSnrThresholdDb
+        -int maxLagFrames
+        +evaluateWaterfall(stage1Payload: Object, stage2Payload: Object, hostSlice: EnvelopeSlice) WaterfallResult
+        +normalizeEnvelope(energyArray: Float32Array) Float32Array
+        +correlateSpeechEnvelopes(studentEnv: Float32Array, hostEnv: Float32Array, maxLag: int) float
+        +detectChordPeaks(fftDbArray: Float32Array, sampleRate: int, fftSize: int, targetFreqs: List~int~) ChordResult
     }
 
     %% Unified Relationships
@@ -207,7 +207,7 @@ sequenceDiagram
     SC->>StA: status_updated (q_104: Answered by Lecturer)
 ```
 
-### Sequence C: Time-Aligned Acoustic Checkpoint
+### Sequence C: 25s Dual-Window Waterfall Checkpoint
 ```mermaid
 sequenceDiagram
     autonumber
@@ -217,20 +217,42 @@ sequenceDiagram
     participant DSP as AudioDSPClient
     participant AC as AcousticComparator
 
-    Note over SC: Random Checkpoint Triggered
-    SC->>Host: Open 45s Rolling Buffer & Continuous 300ms Ambient Streaming
-    SC->>St: High-Priority Web Push ("Attendance Check Active - 45s")
-    Note over St: Student taps notification at second 18
-    St->>DSP: Request Raw Audio (3s continuous sample)
-    DSP->>DSP: Compute 512-bin FFT, extract sweet-spot peaks, detect sampleRate
-    DSP-->>St: Return AcousticSlice(t_start, t_stop, serverOffset, peaks, spectrum)
-    St->>SC: POST /api/attendance/verify (AcousticSlice)
-    SC->>Host: Extract matching [t_start, t_stop] 3s composite average from buffer
-    Host-->>SC: Return Baseline HostSlice
-    SC->>AC: compare(StudentSlice, HostSlice)
-    AC->>AC: Dual-Band correlation (Low 35% / Mid-High 65%) + barrier check
-    AC-->>SC: Sim = 0.88, PeakOverlap = 80%, Confidence = 86% (VERIFIED)
-    SC-->>St: 200 OK (Green Badge: Verified In-Room)
+    Note over SC: Random Checkpoint Triggered (25s Window)
+    SC->>Host: Open 25s Rolling Buffer & Continuous 50ms Speech Streaming
+    SC->>St: High-Priority Web Push ("Attendance Check Active - 25s")
+    
+    rect rgb(240, 253, 244)
+        Note over St,DSP: Stage 1: Immediate Tap & Speech Envelope (0-3s upon tap)
+        St->>DSP: Tap "Verify Presence" -> Open Mic (3s window)
+        DSP->>DSP: Capture 60 frames @ 50ms in 300Hz-2500Hz band
+        DSP-->>St: Return Stage 1 Payload (t_start, t_stop, speechEnvelope[60])
+        St->>SC: POST /api/attendance/verify-stage1 (Stage 1 Payload)
+        SC->>Host: Extract matching [t_start, t_stop] speech slice from 25s buffer
+        Host-->>SC: Return Baseline HostSlice
+        SC->>AC: correlateSpeechEnvelopes(studentEnv, hostEnv, maxLag = 3)
+        alt Stage 1 Pass (Speech active, r >= 0.60)
+            AC-->>SC: Correlation = 0.84 >= 0.60 (STAGE_1_VERIFIED)
+            SC-->>St: 200 OK (VERIFIED: In-Room Speech Rhythm Match)
+            St->>DSP: terminateMicTracks() [Mic closes immediately at second 3]
+        else Stage 1 Inconclusive (Quiet room, r < 0.60)
+            AC-->>SC: Correlation < 0.60 -> AWAIT_STAGE_2
+            SC-->>St: 200 OK (Status: AWAIT_STAGE_2 - Sync to Second 24)
+            Note over St: Keep permission alive; schedule 0.8s capture at Second 24
+        end
+    end
+
+    rect rgb(254, 249, 195)
+        Note over Host,St: Stage 2: Second 24.0 Harmonic Chord Beacon Fallback
+        Note over Host: At Second 24.0: Play 400ms Soft Chime [1850Hz, 2450Hz, 3100Hz]
+        Host->>Host: playAcousticBeacon(1850, 2450, 3100, duration = 400ms)
+        St->>DSP: Capture 800ms window around Second 24 (fftSize = 4096)
+        DSP-->>St: Return Stage 2 FFT dB slice
+        St->>DSP: terminateMicTracks() [Mic closes permanently]
+        St->>SC: POST /api/attendance/verify-stage2 (FFT Slice)
+        SC->>AC: detectChordPeaks(fftDbArray, sampleRate, 4096, [1850, 2450, 3100])
+        AC-->>SC: Peak Prominence SNR >= 7.5dB on 3 of 3 tones (STAGE_2_VERIFIED)
+        SC-->>St: 200 OK (VERIFIED: Harmonic Chime Match)
+    end
     SC->>Host: WebSocket Update: Roster updated in real time
 ```
 

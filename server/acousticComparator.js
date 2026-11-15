@@ -101,7 +101,8 @@ class AcousticComparator {
       const hasMidHighMatch = studentMidHighPeaks.some(pA => 
         hostMidHighPeaks.some(pB => Math.abs(pA - pB) <= this.freqToleranceHz)
       );
-      if (!hasMidHighMatch) {
+      // Only treat as muffled barrier if neither peak matched AND overall spectral correlation is low
+      if (!hasMidHighMatch && cosineSim < 0.60) {
         isMuffledBarrier = true;
       }
     }
@@ -198,6 +199,218 @@ class AcousticComparator {
     }
 
     return matches / Math.max(peaksA.length, peaksB.length);
+  }
+
+  /**
+   * Normalizes an energy array using Z-score (mu = 0, sigma = 1).
+   * Erases all amplitude differences caused by distance or hardware gain.
+   * Safely returns zeros if array is flat or silent.
+   *
+   * @param {number[]} energyArray
+   * @returns {number[]}
+   */
+  normalizeEnvelope(energyArray) {
+    if (!energyArray || energyArray.length === 0) return [];
+    const n = energyArray.length;
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += energyArray[i];
+    const mean = sum / n;
+
+    let varSum = 0;
+    for (let i = 0; i < n; i++) {
+      const diff = energyArray[i] - mean;
+      varSum += diff * diff;
+    }
+    const stdDev = Math.sqrt(varSum / n);
+
+    // If stdDev is near-zero (silent or perfectly flat signal), return array of 0s
+    if (stdDev < 1e-6) {
+      return new Array(n).fill(0);
+    }
+
+    return energyArray.map(val => (val - mean) / stdDev);
+  }
+
+  /**
+   * Computes Lagged Pearson Cross-Correlation between student and host speech envelopes.
+   * Searches across lags [-maxLag, +maxLag] (default 3 frames = +/- 150ms).
+   *
+   * @param {number[]} studentEnv - Student 60-frame envelope (300Hz-2500Hz)
+   * @param {number[]} hostEnv - Host 60-frame envelope
+   * @param {number} maxLag - Maximum lag frames to test (default 3)
+   * @returns {number} Maximum correlation clamped to [0.0, 1.0]
+   */
+  correlateSpeechEnvelopes(studentEnv, hostEnv, maxLag = 3) {
+    if (!studentEnv || !hostEnv || studentEnv.length < 10 || hostEnv.length < 10) {
+      return 0.0;
+    }
+
+    const normS = this.normalizeEnvelope(studentEnv);
+    const normH = this.normalizeEnvelope(hostEnv);
+
+    // Check if either is flat/silent (stdDev near zero -> norm has all zeros)
+    const isSilentS = normS.every(v => v === 0);
+    const isSilentH = normH.every(v => v === 0);
+    if (isSilentS || isSilentH) {
+      return 0.0;
+    }
+
+    let maxR = -1.0;
+
+    for (let lag = -maxLag; lag <= maxLag; lag++) {
+      let sum = 0;
+      let count = 0;
+
+      for (let i = 0; i < normS.length; i++) {
+        const j = i + lag;
+        if (j >= 0 && j < normH.length) {
+          sum += normS[i] * normH[j];
+          count++;
+        }
+      }
+
+      if (count >= 10) {
+        const r = sum / count;
+        if (r > maxR) maxR = r;
+      }
+    }
+
+    return parseFloat(Math.min(1.0, Math.max(0.0, maxR)).toFixed(4));
+  }
+
+  /**
+   * Stage 2 Beacon Verification:
+   * Detects local Peak Prominence (SNR) of harmonic chord frequencies in an FFT dB spectrum.
+   * Uses median local noise floor estimation to be robust against peak-hold transient elevation.
+   *
+   * @param {Float32Array|number[]} fftDbArray - Float32Array from getFloatFrequencyData
+   * @param {number} sampleRate - Recording device sample rate (e.g. 48000)
+   * @param {number} fftSize - Analyser FFT size (default 4096)
+   * @param {number[]} targetFreqs - Target chord frequencies in Hz (default [1850, 2450, 3100])
+   * @param {number} minSnrDb - Minimum prominence above local noise floor in dB (default 5.0)
+   * @returns {Object} { isVerified: boolean, detectedCount: number, targetCount: number, snrDetails: Array }
+   */
+  detectChordPeaks(fftDbArray, sampleRate = 48000, fftSize = 4096, targetFreqs = [1850, 2450, 3100], minSnrDb = 5.0) {
+    if (!fftDbArray || fftDbArray.length === 0) {
+      return { isVerified: false, detectedCount: 0, targetCount: targetFreqs.length, snrDetails: [] };
+    }
+
+    const binWidth = sampleRate / fftSize;
+    let detectedCount = 0;
+    const snrDetails = [];
+
+    for (const freq of targetFreqs) {
+      const targetBin = Math.round(freq / binWidth);
+      if (targetBin < 35 || targetBin >= fftDbArray.length - 35) {
+        snrDetails.push({ freq, detected: false, snrDb: 0 });
+        continue;
+      }
+
+      // 1. Peak dB in +/- 6 bins (~70 Hz hardware/clock tolerance)
+      let peakDb = -Infinity;
+      for (let i = targetBin - 6; i <= targetBin + 6; i++) {
+        if (fftDbArray[i] > peakDb) peakDb = fftDbArray[i];
+      }
+
+      // 2. Local noise floor in +/- 32 bins (~375 Hz), excluding peak +/- 8 bins (~95 Hz)
+      const noiseValues = [];
+      for (let i = targetBin - 32; i <= targetBin + 32; i++) {
+        if (Math.abs(i - targetBin) > 8 && i >= 0 && i < fftDbArray.length) {
+          noiseValues.push(fftDbArray[i]);
+        }
+      }
+      noiseValues.sort((a, b) => a - b);
+      // Use median of local noise bins to prevent transient spikes from artificially raising floor
+      const midIdx = Math.floor(noiseValues.length / 2);
+      const localNoiseFloorDb = noiseValues.length > 0 ? noiseValues[midIdx] : -75;
+      const snrDb = peakDb - localNoiseFloorDb;
+      const detected = (snrDb >= minSnrDb);
+
+      if (detected) detectedCount++;
+      snrDetails.push({
+        freq,
+        peakDb: parseFloat(peakDb.toFixed(2)),
+        localNoiseFloorDb: parseFloat(localNoiseFloorDb.toFixed(2)),
+        snrDb: parseFloat(snrDb.toFixed(2)),
+        detected
+      });
+    }
+
+    // Pass if at least 2 target frequencies achieve SNR >= minSnrDb
+    const isVerified = (detectedCount >= 2);
+    return {
+      isVerified,
+      detectedCount,
+      targetCount: targetFreqs.length,
+      snrDetails
+    };
+  }
+
+  /**
+   * Unified 2-Stage Waterfall Decision Function
+   */
+  evaluateWaterfall(stage1Payload, stage2Payload, hostBufferSlice) {
+    // Stage 1: Speech Envelope Correlation
+    if (stage1Payload && stage1Payload.speechEnvelope && hostBufferSlice && hostBufferSlice.speechEnvelope) {
+      const r = this.correlateSpeechEnvelopes(stage1Payload.speechEnvelope, hostBufferSlice.speechEnvelope, 3);
+      if (r >= 0.60) {
+        return {
+          isVerified: true,
+          stage: 1,
+          confidence: Math.round(r * 100),
+          method: 'SPEECH_ENVELOPE',
+          correlation: r,
+          status: 'STAGE_1_VERIFIED',
+          reason: `Speech rhythm cadence correlation (${(r * 100).toFixed(1)}%) confirmed in-room`
+        };
+      }
+    }
+
+    // Stage 2: Second 20.0 Harmonic Chord Beacon
+    if (stage2Payload && stage2Payload.fftDbArray) {
+      const chordResult = this.detectChordPeaks(
+        stage2Payload.fftDbArray,
+        stage2Payload.sampleRate || 48000,
+        stage2Payload.fftSize || 4096,
+        [1850, 2450, 3100],
+        7.5
+      );
+      if (chordResult.isVerified) {
+        return {
+          isVerified: true,
+          stage: 2,
+          confidence: 95,
+          method: 'HARMONIC_BEACON_CHORD',
+          chordResult,
+          status: 'STAGE_2_VERIFIED',
+          reason: `Harmonic beacon chord verified (${chordResult.detectedCount}/3 tones above 7.5dB SNR)`
+        };
+      }
+    }
+
+    // Fallback: Check if traditional spectral comparison matches
+    if (stage1Payload && stage1Payload.normalizedSpectrum && hostBufferSlice && hostBufferSlice.normalizedSpectrum) {
+      const legacyComp = this.compare(stage1Payload, hostBufferSlice);
+      if (legacyComp.isVerified) {
+        return {
+          isVerified: true,
+          stage: 1,
+          confidence: legacyComp.confidenceScore,
+          method: 'LEGACY_SPECTRAL',
+          status: 'STAGE_1_VERIFIED',
+          reason: legacyComp.reason
+        };
+      }
+    }
+
+    return {
+      isVerified: false,
+      stage: stage2Payload ? 2 : 1,
+      confidence: 15,
+      method: 'NONE',
+      status: 'ACOUSTIC_MISMATCH',
+      reason: 'Acoustic signature did not match classroom speech rhythm or beacon chord'
+    };
   }
 }
 

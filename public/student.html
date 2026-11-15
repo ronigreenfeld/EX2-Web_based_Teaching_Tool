@@ -113,7 +113,7 @@
 
         <!-- Demo Quick Select Chips -->
         <div style="margin-top: 1.2rem; border-top: 1px solid var(--border-color); padding-top: 0.8rem;">
-          <span class="text-subtle" style="font-size: 0.75rem; display: block; margin-bottom: 0.4rem; font-weight: 600;">Demo Quick Select (Click to fill):</span>
+          <span class="text-subtle" style="font-size: 0.75rem; display: block; margin-bottom: 0.4rem; font-weight: 600;">Demo Quick Select (Click to fill & log in):</span>
           <div style="display: flex; flex-wrap: wrap; gap: 0.4rem;">
             <button type="button" class="btn btn-outline demo-chip" data-id="20102" style="font-size: 0.75rem; padding: 0.3rem 0.6rem;">20102 (Liam - CS101, EE302)</button>
             <button type="button" class="btn btn-outline demo-chip" data-id="20101" style="font-size: 0.75rem; padding: 0.3rem 0.6rem;">20101 (Emily - CS101, MATH201)</button>
@@ -126,7 +126,7 @@
     <!-- 2. Student Hub Screen (PIN Check-in or Choose from My Courses) -->
     <div id="studentHubScreen" class="glass-card" style="display: none;">
       <!-- Profile Header Pill -->
-      <div style="background: var(--accent-cyan-light); border: 1px solid rgba(2, 132, 199, 0.25); border-radius: 10px; padding: 0.8rem 1rem; margin-bottom: 1.3rem; display: flex; justify-content: space-between; align-items: center;">
+      <div style="background: var(--accent-cyan-light); border: 1px solid rgba(2, 132, 199, 0.25); border-radius: 10px; padding: 0.8rem 1rem; margin-bottom: 1rem; display: flex; justify-content: space-between; align-items: center;">
         <div>
           <div style="font-size: 0.95rem; font-weight: 700; color: var(--text-main);">👋 <span id="hubStudentName">Student</span></div>
           <div class="text-subtle" style="font-size: 0.75rem;">ID: <code id="hubStudentId" class="text-cyan" style="font-family: var(--font-mono); font-weight: 700;">-----</code> • Identified 🔒</div>
@@ -134,6 +134,16 @@
         <button id="switchStudentBtn" type="button" class="btn btn-outline" style="padding: 0.3rem 0.65rem; font-size: 0.75rem;">
           Switch Student
         </button>
+      </div>
+
+      <!-- Demo Quick Switch Chips on Hub -->
+      <div style="margin-bottom: 1.1rem; padding: 0.5rem 0.8rem; background: var(--bg-secondary); border: 1px dashed var(--border-color); border-radius: var(--radius-sm); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.4rem;">
+        <span class="text-subtle" style="font-size: 0.75rem; font-weight: 600;">Demo Switch Student:</span>
+        <div style="display: flex; gap: 0.35rem; flex-wrap: wrap;">
+          <button type="button" class="btn btn-outline demo-chip" data-id="20102" style="font-size: 0.72rem; padding: 0.2rem 0.5rem;">20102 (Liam)</button>
+          <button type="button" class="btn btn-outline demo-chip" data-id="20101" style="font-size: 0.72rem; padding: 0.2rem 0.5rem;">20101 (Emily)</button>
+          <button type="button" class="btn btn-outline demo-chip" data-id="20103" style="font-size: 0.72rem; padding: 0.2rem 0.5rem;">20103 (Noa)</button>
+        </div>
       </div>
 
       <!-- Option 1: Enter Lecture PIN -->
@@ -365,6 +375,19 @@
           </div>
         </div>
 
+        <!-- Classroom Microphone Status Banner (Pre-check for attendance) -->
+        <div id="micStatusBanner" style="background: var(--bg-secondary); border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 12px; padding: 0.9rem 1rem; margin-bottom: 1.2rem; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 0.8rem;">
+          <div>
+            <div style="font-size: 0.88rem; font-weight: 700; color: var(--text-main);" id="micStatusTitle">🎙️ Classroom Microphone</div>
+            <div class="text-subtle" style="font-size: 0.72rem; margin-top: 0.15rem;" id="micStatusText">
+              Needed for 3-second acoustic check (zero voice stored)
+            </div>
+          </div>
+          <button id="testMicPermissionBtn" type="button" class="btn btn-outline" style="font-size: 0.78rem; padding: 0.45rem 0.75rem; white-space: nowrap; font-weight: 700; border-color: var(--accent-emerald); color: var(--accent-emerald);">
+            Enable / Test
+          </button>
+        </div>
+
         <!-- Push Notification Status / Permission Banner -->
         <div id="pushNotificationBanner" style="background: var(--bg-secondary); border: 1px solid var(--accent-cyan); border-radius: 12px; padding: 0.9rem 1rem; margin-bottom: 1.2rem; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 0.8rem;">
           <div>
@@ -477,11 +500,17 @@
     <!-- 4. Active Checkpoint Modal / Screen -->
     <div id="studentCheckpointScreen" style="display: none;">
       
-      <!-- Prompt View: 45s Warning -->
+      <!-- Prompt View: 25s Warning -->
       <div id="checkpointPromptView" class="glass-card" style="text-align: center; padding: 2rem 1.5rem; border-color: var(--accent-emerald);">
-        <div style="font-size: 3rem; margin-bottom: 0.8rem;">⏱️🔔</div>
-        <h2 id="checkpointNumberTitle" class="text-emerald" style="font-size: 1.5rem; margin-bottom: 0.4rem;">Attendance Check Active</h2>
-        <p class="text-muted" style="font-size: 0.9rem; margin-bottom: 2rem;">Tap below to verify shared classroom acoustics.</p>
+        <div style="font-size: 3rem; margin-bottom: 0.6rem;">⏱️🔔</div>
+        <h2 id="checkpointNumberTitle" class="text-emerald" style="font-size: 1.5rem; margin-bottom: 0.3rem;">Attendance Check Active</h2>
+        
+        <!-- Live Countdown Timer Badge -->
+        <div id="checkpointCountdownBadge" style="display: inline-block; background: var(--accent-emerald-light); color: var(--accent-emerald); font-weight: 700; font-size: 0.85rem; padding: 0.3rem 0.8rem; border-radius: 999px; margin-bottom: 1.2rem; border: 1px solid rgba(21, 128, 61, 0.25);">
+          ⏱️ Checkpoint Window: <span id="checkpointPromptCountdown" style="font-size: 1.05rem; font-weight: 800;">25</span>s remaining
+        </div>
+
+        <p class="text-muted" style="font-size: 0.9rem; margin-bottom: 1.5rem;">Tap below to verify shared classroom acoustics.</p>
 
         <button id="startSamplingBtn" class="btn btn-primary btn-large" style="width: 100%;">
           🎙️ I Am In Class – Verify Now (3s)

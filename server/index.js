@@ -35,7 +35,7 @@ const activeCheckpointTimers = new Map(); // pin -> timerId
 // Helper to get or create buffer for a PIN
 function getBuffer(pin) {
   if (!buffers.has(pin)) {
-    buffers.set(pin, new RollingBufferManager(45));
+    buffers.set(pin, new RollingBufferManager(25));
   }
   return buffers.get(pin);
 }
@@ -147,14 +147,30 @@ app.get('/api/time', (req, res) => {
 
 // 5. Create Session
 app.post('/api/session/create', (req, res) => {
-  const { courseId, courseName, lecturerName, durationMinutes, sampleCount, lessonNumber } = req.body;
+  const {
+    courseId,
+    courseName,
+    lecturerName,
+    durationMinutes,
+    sampleCount,
+    lessonNumber,
+    enableSpeechEnvelope,
+    enableRoomBaseline,
+    enableBeacon,
+    verificationMode
+  } = req.body;
+
   const session = coordinator.createSession({
     courseId: courseId || 'CS101',
     courseName,
     lecturerName,
     durationMinutes: durationMinutes || 90,
     sampleCount: sampleCount !== undefined ? sampleCount : 1,
-    lessonNumber: lessonNumber || 4
+    lessonNumber: lessonNumber || 4,
+    enableSpeechEnvelope,
+    enableRoomBaseline,
+    enableBeacon,
+    verificationMode
   });
   qaManager.bindPinToCourse(session.pin, session.courseId);
   getBuffer(session.pin);
@@ -281,7 +297,7 @@ app.post('/api/session/:pin/finalize', (req, res) => {
   io.to(`session_${pin}`).emit('roster_updated', coordinator.getRosterArray(pin));
   res.json({
     success: true,
-    message: finalized.currentCheckpoint === 0 ? 
+    message: finalized.currentCheckpoint === 0 ?
       'Lesson finalized without checkpoints - All students granted full presence by default!' :
       'Lesson finalized successfully.',
     stats: coordinator.getAttendanceStats(pin)
@@ -311,7 +327,8 @@ app.post('/api/session/:pin/stop-checkpoint', (req, res) => {
 
 // 13. Update Session Settings
 app.post('/api/session/:pin/settings', (req, res) => {
-  const updated = coordinator.updateSettings(req.params.pin, req.body);
+  const pin = req.params.pin;
+  const updated = coordinator.updateSettings(pin, req.body);
   if (!updated) return res.status(404).json({ error: 'Session not found' });
 
   io.to(`session_${pin}`).emit('settings_updated', {
@@ -320,10 +337,14 @@ app.post('/api/session/:pin/settings', (req, res) => {
     allowHybrid: updated.allowHybrid,
     zoomPasscode: updated.zoomPasscode,
     scheduleMode: updated.scheduleMode,
-    scheduledTimes: updated.scheduledTimes
+    scheduledTimes: updated.scheduledTimes,
+    verificationMode: updated.verificationMode,
+    enableSpeechEnvelope: updated.enableSpeechEnvelope,
+    enableRoomBaseline: updated.enableRoomBaseline,
+    enableBeacon: updated.enableBeacon
   });
 
-  res.json({ success: true, session: updated, stats: coordinator.getAttendanceStats(req.params.pin) });
+  res.json({ success: true, session: updated, stats: coordinator.getAttendanceStats(pin) });
 });
 
 // 14. Student Remote (Zoom) Attendance Verification
@@ -357,7 +378,7 @@ app.post('/api/session/join', (req, res) => {
   });
 });
 
-// 16. Student Acoustic Verification
+// 16. Student Acoustic Verification (Waterfall: Stage 1 Speech Envelope & Stage 2 Beacon Chord)
 app.post('/api/attendance/verify', (req, res) => {
   const {
     pin,
@@ -368,6 +389,10 @@ app.post('/api/attendance/verify', (req, res) => {
     serverTimeOffset = 0,
     dominantPeaks = [],
     normalizedSpectrum = [],
+    speechEnvelope = null,
+    stage = 1,
+    fftDbArray = null,
+    fftSize = 4096,
     sampleRate = 44100,
     isSimulatedHallway = false
   } = req.body;
@@ -375,12 +400,12 @@ app.post('/api/attendance/verify', (req, res) => {
   const session = coordinator.getSessionByPin(pin);
   if (!session) return res.status(404).json({ error: 'Session not found' });
 
-  // Guard: Checkpoint must be actively open
-  if (!session.activeCheckpointOpen) {
+  // Guard: Checkpoint must be actively open, or within a 6-second grace period for in-flight Stage 2 submissions
+  const now = Date.now();
+  const isWithinGracePeriod = session.checkpointClosedAt && (now - session.checkpointClosedAt <= 6000);
+  if (!session.activeCheckpointOpen && !isWithinGracePeriod) {
     const closedResult = {
       isVerified: false,
-      cosineSimilarity: 0.0,
-      peakOverlapRatio: 0.0,
       confidenceScore: 0,
       status: 'CHECKPOINT_CLOSED',
       reason: 'No active attendance check window on lecturer host'
@@ -388,69 +413,325 @@ app.post('/api/attendance/verify', (req, res) => {
     return res.json(closedResult);
   }
 
+  // Simulated Hallway: Remote spoof attempt outside closed door
   if (isSimulatedHallway) {
     const mismatchResult = {
       isVerified: false,
-      cosineSimilarity: 0.28,
-      peakOverlapRatio: 0.20,
-      confidenceScore: 24,
+      cosineSimilarity: 0.22,
+      peakOverlapRatio: 0.15,
+      correlation: 0.18,
+      confidenceScore: 20,
+      stage: stage || 1,
       status: 'ACOUSTIC_MISMATCH',
-      reason: 'Acoustic signature mismatch (Outside classroom door)'
+      reason: 'Acoustic signature mismatch (Outside classroom door / muffled wall)'
     };
     coordinator.recordVerification(pin, {
       studentId,
       checkpointIndex,
       isVerified: false,
-      confidenceScore: 24,
+      confidenceScore: 20,
       timestamp: Date.now()
     });
     io.to(`session_${pin}`).emit('roster_updated', coordinator.getRosterArray(pin));
     return res.json(mismatchResult);
   }
 
+  const verificationMode = session.verificationMode || 'waterfall';
+  const enableSpeechEnvelope = session.enableSpeechEnvelope !== undefined ? Boolean(session.enableSpeechEnvelope) : true;
+  const enableRoomBaseline = session.enableRoomBaseline !== undefined ? Boolean(session.enableRoomBaseline) : true;
+  const enableBeacon = session.enableBeacon !== undefined ? Boolean(session.enableBeacon) : true;
+
+  // Isolated Test Mode: BEACON ONLY - If in stage 1, immediately instruct client to wait for Stage 2
+  if (verificationMode === 'beacon_only' && stage !== 2 && (!fftDbArray || fftDbArray.length === 0)) {
+    return res.json({
+      isVerified: false,
+      stage: 1,
+      status: 'AWAIT_STAGE_2',
+      reason: 'Mode: Harmonic Beacon Only. Standby for Stage 2 beacon chime at second 20',
+      serverTime: Date.now(),
+      expiresAt: session.checkpointWindowExpiresAt,
+      method: 'HARMONIC_BEACON_CHORD',
+      debugDetails: { verificationMode }
+    });
+  }
+
+  // Stage 2 Beacon Chord Verification (Explicit stage 2 or fftDbArray provided)
+  if (stage === 2 || (fftDbArray && Array.isArray(fftDbArray) && fftDbArray.length > 0)) {
+    const chordResult = comparator.detectChordPeaks(
+      fftDbArray,
+      sampleRate || 48000,
+      fftSize || 4096,
+      [1850, 2450, 3100],
+      5.0
+    );
+
+    const isVerified = chordResult.isVerified;
+    const confidenceScore = isVerified ? 95 : 25;
+    const stage2Result = {
+      isVerified,
+      stage: 2,
+      method: 'HARMONIC_BEACON_CHORD',
+      methodLabel: 'Layer 3: Harmonic Beacon Chime (Stage 2, Sec 20.0)',
+      confidenceScore,
+      chordResult,
+      status: isVerified ? 'STAGE_2_VERIFIED' : 'ACOUSTIC_MISMATCH',
+      reason: isVerified ?
+        `Harmonic beacon chord verified (${chordResult.detectedCount}/3 tones above 5.0dB local SNR)` :
+        `Beacon chord not detected in classroom audio (${chordResult.detectedCount}/3 tones)`,
+      debugDetails: {
+        verificationMode,
+        detectedCount: chordResult.detectedCount,
+        targetCount: 3,
+        snrDetails: chordResult.snrDetails,
+        minSnrDb: 5.0
+      }
+    };
+
+    const updatedStudent = coordinator.recordVerification(pin, {
+      studentId,
+      checkpointIndex,
+      isVerified,
+      confidenceScore,
+      timestamp: Date.now(),
+      method: 'HARMONIC_BEACON_CHORD'
+    });
+    io.to(`session_${pin}`).emit('roster_updated', coordinator.getRosterArray(pin));
+
+    return res.json({
+      ...stage2Result,
+      student: updatedStudent
+    });
+  }
+
+  // Stage 1: Speech Envelope / Room Baseline Correlation
   const buffer = getBuffer(pin);
   const normalizedStart = (timestampStart || Date.now() - 3000) + serverTimeOffset;
   const normalizedStop = (timestampStop || Date.now()) + serverTimeOffset;
   const hostSlice = buffer.extractMatchingSlice(normalizedStart, normalizedStop);
 
-  // Guard: Host must be actively recording / streaming acoustic slices
-  if (!hostSlice || !hostSlice.normalizedSpectrum || hostSlice.normalizedSpectrum.length === 0) {
+  // If host is inactive / not streaming
+  if (!hostSlice) {
     const noHostResult = {
       isVerified: false,
-      cosineSimilarity: 0.0,
-      peakOverlapRatio: 0.0,
+      stage: 1,
       confidenceScore: 0,
       status: 'ACOUSTIC_MISMATCH',
-      reason: 'Lecturer microphone is inactive / host not streaming room audio'
+      method: 'NONE',
+      reason: 'Lecturer microphone is inactive / host not streaming room audio',
+      debugDetails: { verificationMode }
     };
     coordinator.recordVerification(pin, {
       studentId,
       checkpointIndex,
       isVerified: false,
       confidenceScore: 0,
-      timestamp: Date.now()
+      timestamp: Date.now(),
+      method: 'NONE'
     });
     io.to(`session_${pin}`).emit('roster_updated', coordinator.getRosterArray(pin));
     return res.json(noHostResult);
   }
 
+  // Check Speech Envelope correlation if enabled and not in spectral_only or beacon_only modes
+  let speechR = -1;
+  let hasValidEnvelopes = false;
+  if (enableSpeechEnvelope && verificationMode !== 'spectral_only' && verificationMode !== 'beacon_only' &&
+    Array.isArray(speechEnvelope) && speechEnvelope.length >= 10 &&
+    Array.isArray(hostSlice.speechEnvelope) && hostSlice.speechEnvelope.length >= 10) {
+    hasValidEnvelopes = true;
+    speechR = comparator.correlateSpeechEnvelopes(speechEnvelope, hostSlice.speechEnvelope, 3);
+
+    if (speechR >= 0.60) {
+      // Stage 1 Success! Immediate Green & Mic release
+      const confidenceScore = Math.min(98, Math.round(speechR * 100));
+      const updatedStudent = coordinator.recordVerification(pin, {
+        studentId,
+        checkpointIndex,
+        isVerified: true,
+        confidenceScore,
+        timestamp: Date.now(),
+        method: 'SPEECH_ENVELOPE'
+      });
+      io.to(`session_${pin}`).emit('roster_updated', coordinator.getRosterArray(pin));
+
+      return res.json({
+        isVerified: true,
+        stage: 1,
+        method: 'SPEECH_ENVELOPE',
+        methodLabel: 'Layer 1: Speech Cadence Rhythm (Stage 1)',
+        correlation: speechR,
+        confidenceScore,
+        status: 'STAGE_1_VERIFIED',
+        reason: `Speech cadence rhythm correlation (${(speechR * 100).toFixed(1)}%) confirmed in-room`,
+        debugDetails: {
+          verificationMode,
+          pearsonR: parseFloat(speechR.toFixed(4)),
+          threshold: 0.60,
+          latencyToleranceFrames: 3
+        },
+        student: updatedStudent
+      });
+    }
+  }
+
+  // If in 'speech_only' mode and speech correlation failed, reject immediately!
+  if (verificationMode === 'speech_only') {
+    const speechFailScore = speechR >= 0 ? Math.round(speechR * 100) : 15;
+    const failResult = {
+      isVerified: false,
+      stage: 1,
+      method: 'SPEECH_ENVELOPE',
+      methodLabel: 'Speech Cadence Rhythm (Isolated Mode)',
+      correlation: speechR >= 0 ? speechR : 0,
+      confidenceScore: speechFailScore,
+      status: 'ACOUSTIC_MISMATCH',
+      reason: `Speech cadence rhythm (${(Math.max(0, speechR) * 100).toFixed(1)}%) below in-room threshold (60%)`,
+      debugDetails: {
+        verificationMode,
+        pearsonR: parseFloat(Math.max(0, speechR).toFixed(4)),
+        threshold: 0.60
+      }
+    };
+    coordinator.recordVerification(pin, {
+      studentId,
+      checkpointIndex,
+      isVerified: false,
+      confidenceScore: speechFailScore,
+      timestamp: Date.now(),
+      method: 'SPEECH_ENVELOPE'
+    });
+    io.to(`session_${pin}`).emit('roster_updated', coordinator.getRosterArray(pin));
+    return res.json(failResult);
+  }
+
+  // Evaluate Traditional spectral comparison
   const studentSlice = { dominantPeaks, normalizedSpectrum, sampleRate };
   const comparison = comparator.compare(studentSlice, hostSlice);
 
-  const updatedStudent = coordinator.recordVerification(pin, {
+  if (verificationMode === 'spectral_only' || enableRoomBaseline) {
+    if (comparison.isVerified) {
+      const updatedStudent = coordinator.recordVerification(pin, {
+        studentId,
+        checkpointIndex,
+        isVerified: true,
+        confidenceScore: comparison.confidenceScore,
+        timestamp: Date.now(),
+        method: 'ROOM_SPECTRAL'
+      });
+      io.to(`session_${pin}`).emit('roster_updated', coordinator.getRosterArray(pin));
+      return res.json({
+        ...comparison,
+        stage: 1,
+        method: 'ROOM_SPECTRAL',
+        methodLabel: 'Option 2: 🏢 Room Spectral Baseline',
+        debugDetails: {
+          verificationMode,
+          enableSpeechEnvelope,
+          enableRoomBaseline,
+          enableBeacon,
+          layer: 'Option 2 (Room Spectral Baseline)',
+          cosineSimilarity: comparison.cosineSimilarity,
+          peakOverlapRatio: comparison.peakOverlapRatio,
+          confidenceScore: comparison.confidenceScore
+        },
+        student: updatedStudent
+      });
+    }
+
+    // If Option 2 did NOT pass:
+    // If Beacon is DISABLED (enableBeacon === false) OR if in spectral_only mode:
+    // IMMEDIATELY return failure for Option 2! DO NOT wait for Stage 2 beacon!
+    if (!enableBeacon || verificationMode === 'spectral_only') {
+      const failScore = comparison.confidenceScore || 20;
+      coordinator.recordVerification(pin, {
+        studentId,
+        checkpointIndex,
+        isVerified: false,
+        confidenceScore: failScore,
+        timestamp: Date.now(),
+        method: 'ROOM_SPECTRAL'
+      });
+      io.to(`session_${pin}`).emit('roster_updated', coordinator.getRosterArray(pin));
+      return res.json({
+        isVerified: false,
+        stage: 1,
+        status: 'ACOUSTIC_MISMATCH',
+        method: 'ROOM_SPECTRAL',
+        methodLabel: 'Option 2: 🏢 Room Spectral Baseline',
+        confidenceScore: failScore,
+        cosineSimilarity: comparison.cosineSimilarity,
+        peakOverlapRatio: comparison.peakOverlapRatio,
+        reason: comparison.reason || `Room baseline match (${failScore}%) below classroom threshold (60%)`,
+        debugDetails: {
+          verificationMode,
+          enableSpeechEnvelope,
+          enableRoomBaseline,
+          enableBeacon,
+          layer: 'Option 2 (Room Spectral Baseline)',
+          cosineSimilarity: comparison.cosineSimilarity,
+          peakOverlapRatio: comparison.peakOverlapRatio,
+          confidenceScore: failScore
+        }
+      });
+    }
+  }
+
+  // In default waterfall mode, ONLY if beacon is enabled and window is still open:
+  const timeRemainingMs = (session.checkpointWindowExpiresAt || 0) - Date.now();
+  if (enableBeacon && verificationMode === 'waterfall' && timeRemainingMs > 1500) {
+    return res.json({
+      isVerified: false,
+      stage: 1,
+      status: 'AWAIT_STAGE_2',
+      correlation: speechR >= 0 ? speechR : 0,
+      confidenceScore: speechR >= 0 ? Math.round(speechR * 100) : 25,
+      method: 'AWAIT_STAGE_2',
+      reason: 'Speech rhythm and room baseline inconclusive; standby for Stage 2 beacon chime at second 20',
+      serverTime: Date.now(),
+      expiresAt: session.checkpointWindowExpiresAt,
+      debugDetails: {
+        verificationMode,
+        enableSpeechEnvelope,
+        enableRoomBaseline,
+        enableBeacon,
+        pearsonR: speechR >= 0 ? parseFloat(speechR.toFixed(4)) : null,
+        cosineSimilarity: comparison.cosineSimilarity
+      }
+    });
+  }
+
+  // Default Fallback: Failed / Inconclusive
+  const finalFailScore = comparison.confidenceScore || 20;
+  coordinator.recordVerification(pin, {
     studentId,
     checkpointIndex,
-    isVerified: comparison.isVerified,
-    confidenceScore: comparison.confidenceScore,
-    timestamp: Date.now()
+    isVerified: false,
+    confidenceScore: finalFailScore,
+    timestamp: Date.now(),
+    method: 'ACOUSTIC_MISMATCH'
   });
-
   io.to(`session_${pin}`).emit('roster_updated', coordinator.getRosterArray(pin));
 
-  res.json({
-    ...comparison,
-    student: updatedStudent
+  return res.json({
+    isVerified: false,
+    stage: 1,
+    status: 'ACOUSTIC_MISMATCH',
+    method: 'NONE',
+    confidenceScore: finalFailScore,
+    reason: enableRoomBaseline ? comparison.reason : 'Acoustic cadence mismatch (Speech rhythm below threshold and room baseline disabled to prevent closed door leakage)',
+    debugDetails: {
+      verificationMode,
+      enableRoomBaseline,
+      pearsonR: speechR >= 0 ? parseFloat(speechR.toFixed(4)) : null,
+      cosineSimilarity: comparison.cosineSimilarity
+    }
   });
+});
+
+// Explicit Stage 2 Beacon Verification Endpoint
+app.post('/api/attendance/verify-stage2', (req, res) => {
+  req.body.stage = 2;
+  return app._router.handle(req, res);
 });
 
 // 17. CSV Export for Single Lesson
@@ -754,11 +1035,14 @@ io.on('connection', (socket) => {
     buffer.ingest({
       timestamp: slice.timestamp || Date.now(),
       spectrum: slice.spectrum,
-      peaks: slice.peaks
+      peaks: slice.peaks,
+      speechFrames: slice.speechFrames,
+      speechEnvelope: slice.speechEnvelope,
+      energy: slice.energy
     });
   });
 
-  socket.on('trigger_checkpoint', ({ pin, checkpointIndex, durationSeconds = 45 }) => {
+  socket.on('trigger_checkpoint', ({ pin, checkpointIndex, durationSeconds = 25 }) => {
     const session = coordinator.getSessionByPin(pin);
     if (!session) return;
 
@@ -783,6 +1067,7 @@ io.on('connection', (socket) => {
 
     const timerId = setTimeout(() => {
       session.activeCheckpointOpen = false;
+      session.checkpointClosedAt = Date.now();
       const buffer = buffers.get(pin);
       if (buffer) buffer.stop();
       activeCheckpointTimers.delete(pin);

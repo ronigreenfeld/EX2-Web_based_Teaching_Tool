@@ -28,11 +28,20 @@ class AudioDSPClient {
 
   /**
    * Requests raw microphone stream with OS noise suppression strictly disabled.
+   * If mobile device or browser rejects raw constraints (OverconstrainedError),
+   * falls back gracefully to standard audio constraints.
    */
   async requestRawMicrophone() {
     this.initContext();
 
-    const constraints = {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      console.error('getUserMedia not supported in this browser or context (e.g. non-HTTPS).');
+      this.isMicActive = false;
+      this.analyser = null;
+      throw new Error('MICROPHONE_NOT_SUPPORTED');
+    }
+
+    const rawConstraints = {
       audio: {
         echoCancellation: false,
         noiseSuppression: false,
@@ -40,20 +49,29 @@ class AudioDSPClient {
       }
     };
 
+    let acquiredStream = null;
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia(constraints);
-      const source = this.audioCtx.createMediaStreamSource(this.stream);
-      this.analyser = this.audioCtx.createAnalyser();
-      this.analyser.fftSize = this.fftSize;
-      this.analyser.smoothingTimeConstant = 0.8; // 0.8 exponential smoothing for stable classroom ambient integration
-      source.connect(this.analyser);
-      this.isMicActive = true;
-      return true;
-    } catch (err) {
-      console.warn('Microphone access denied or unavailable:', err);
-      this.isMicActive = false;
-      return false;
+      acquiredStream = await navigator.mediaDevices.getUserMedia(rawConstraints);
+    } catch (rawErr) {
+      console.warn('Raw audio constraints rejected by device/browser, falling back to basic audio stream:', rawErr);
+      try {
+        acquiredStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (fallbackErr) {
+        console.error('Microphone access denied or unavailable:', fallbackErr);
+        this.isMicActive = false;
+        this.analyser = null;
+        throw fallbackErr;
+      }
     }
+
+    this.stream = acquiredStream;
+    const source = this.audioCtx.createMediaStreamSource(this.stream);
+    this.analyser = this.audioCtx.createAnalyser();
+    this.analyser.fftSize = this.fftSize;
+    this.analyser.smoothingTimeConstant = 0.8; // 0.8 exponential smoothing for stable classroom ambient integration
+    source.connect(this.analyser);
+    this.isMicActive = true;
+    return true;
   }
 
   /**
@@ -72,6 +90,200 @@ class AudioDSPClient {
         this.oscillator.disconnect();
       } catch (e) { }
       this.oscillator = null;
+    }
+  }
+
+  /**
+   * Stage 1: Captures a 3-second speech amplitude envelope.
+   * Samples every 50ms (60 frames over 3000ms), summing linear energy in 300Hz-2500Hz.
+   *
+   * @param {number} durationMs - Window duration (default 3000ms)
+   * @param {Function} onProgress - Progress callback with remaining seconds
+   * @returns {Promise<Object>} { timestampStart, timestampStop, speechEnvelope, normalizedSpectrum, dominantPeaks, sampleRate }
+   */
+  async captureSpeechEnvelope(durationMs = 3000, onProgress = null) {
+    if (!this.isMicActive) {
+      await this.requestRawMicrophone();
+    }
+    if (!this.stream || !this.analyser) {
+      throw new Error('MICROPHONE_PERMISSION_DENIED');
+    }
+    const timestampStart = Date.now();
+    const intervalMs = 50;
+    const totalSteps = Math.floor(durationMs / intervalMs); // 60 frames
+
+    const sampleRate = this.audioCtx ? this.audioCtx.sampleRate : 44100;
+    const fftSize = 1024;
+    if (this.analyser) {
+      this.analyser.fftSize = fftSize;
+      this.analyser.smoothingTimeConstant = 0.3; // responsive to syllables
+    }
+
+    const binCount = this.analyser ? this.analyser.frequencyBinCount : 512;
+    const binWidth = sampleRate / fftSize;
+    const minBin = Math.max(1, Math.floor(300 / binWidth));
+    const maxBin = Math.min(binCount - 1, Math.ceil(2500 / binWidth));
+
+    const freqData = new Float32Array(binCount);
+    const byteData = new Uint8Array(binCount);
+    const envelope = [];
+    const spectrumAccum = new Array(binCount).fill(0);
+    let sampleCount = 0;
+
+    return new Promise((resolve) => {
+      let step = 0;
+      const timer = setInterval(() => {
+        step++;
+        const remainingSec = Math.max(0, Math.ceil((durationMs - (step * intervalMs)) / 1000));
+        if (onProgress) onProgress(remainingSec);
+
+        if (this.analyser) {
+          this.analyser.getFloatFrequencyData(freqData);
+          this.analyser.getByteFrequencyData(byteData);
+
+          // 1. Speech envelope: linear band energy in human voice range (300Hz - 2500Hz)
+          let bandEnergy = 0;
+          for (let i = minBin; i <= maxBin; i++) {
+            const db = freqData[i];
+            if (db > -100) {
+              bandEnergy += Math.pow(10, db / 20);
+            }
+          }
+          envelope.push(parseFloat(bandEnergy.toFixed(4)));
+
+          // 2. Room spectrum: normalized logarithmic [0.0, 1.0] across ALL bins (matching host baseline scale)
+          for (let i = 0; i < binCount; i++) {
+            spectrumAccum[i] += byteData[i] / 255;
+          }
+        } else {
+          envelope.push(0);
+        }
+        sampleCount++;
+
+        if (step >= totalSteps) {
+          clearInterval(timer);
+          const timestampStop = Date.now();
+
+          // Also build normalized spectrum for legacy fallback
+          const averagedSpectrum = spectrumAccum.map(v => parseFloat((v / (sampleCount || 1)).toFixed(4)));
+          const peaks = this.extractTopPeaks(averagedSpectrum, 5);
+
+          resolve({
+            timestampStart,
+            timestampStop,
+            speechEnvelope: envelope,
+            normalizedSpectrum: averagedSpectrum,
+            dominantPeaks: peaks,
+            sampleRate
+          });
+        }
+      }, intervalMs);
+    });
+  }
+
+  /**
+   * Stage 2: Captures 800ms FFT dB spectrum for harmonic beacon detection.
+   * Uses fftSize = 4096 for fine 11.7Hz frequency resolution.
+   *
+   * @param {number} durationMs - Window duration (default 800ms)
+   * @param {number} fftSize - Analyser FFT size (default 4096)
+   * @returns {Promise<Object>} { timestamp, fftDbArray: number[], sampleRate, fftSize }
+   */
+  async captureFftDbSlice(durationMs = 2500, fftSize = 4096) {
+    if (!this.isMicActive) {
+      await this.requestRawMicrophone();
+    }
+    if (!this.stream || !this.analyser) {
+      throw new Error('MICROPHONE_PERMISSION_DENIED');
+    }
+    if (this.analyser) {
+      this.analyser.fftSize = fftSize;
+      this.analyser.smoothingTimeConstant = 0.2; // Responsive to fast transient tones
+    }
+
+    const sampleRate = this.audioCtx ? this.audioCtx.sampleRate : 48000;
+    const binCount = this.analyser ? this.analyser.frequencyBinCount : 2048;
+    const accumulatedDb = new Float32Array(binCount).fill(-120);
+    const tempDb = new Float32Array(binCount);
+    let count = 0;
+
+    const intervalMs = 60;
+    const totalSteps = Math.floor(durationMs / intervalMs);
+
+    return new Promise((resolve) => {
+      let step = 0;
+      const timer = setInterval(() => {
+        step++;
+        if (this.analyser) {
+          this.analyser.getFloatFrequencyData(tempDb);
+          for (let i = 0; i < binCount; i++) {
+            if (count === 0) {
+              accumulatedDb[i] = tempDb[i];
+            } else {
+              if (tempDb[i] > accumulatedDb[i]) accumulatedDb[i] = tempDb[i];
+            }
+          }
+          count++;
+        }
+
+        if (step >= totalSteps) {
+          clearInterval(timer);
+          resolve({
+            timestamp: Date.now(),
+            fftDbArray: Array.from(accumulatedDb).map(v => parseFloat(v.toFixed(2))),
+            sampleRate,
+            fftSize
+          });
+        }
+      }, intervalMs);
+    });
+  }
+
+  /**
+   * Plays the 400ms soft harmonic acoustic chord beacon on lecturer host.
+   * Frequencies: [1850, 2450, 3100] Hz.
+   * Applies 50ms linear fade-in and fade-out with max gain 0.20 to sound like a polite chime.
+   *
+   * @param {number[]} freqs - Harmonic chord frequencies (default [1850, 2450, 3100])
+   * @param {number} durationMs - Duration in ms (default 400ms)
+   */
+  playAcousticBeacon(freqs = [1850, 2450, 3100], durationMs = 650) {
+    this.initContext();
+    if (!this.audioCtx) return;
+
+    try {
+      const now = this.audioCtx.currentTime;
+      const durationSec = durationMs / 1000;
+      const masterGain = this.audioCtx.createGain();
+
+      // Smooth envelope: 40ms ramp-up to 0.60, sustain, 40ms ramp-down to 0
+      masterGain.gain.setValueAtTime(0.0001, now);
+      masterGain.gain.linearRampToValueAtTime(0.60, now + 0.04);
+      masterGain.gain.setValueAtTime(0.60, now + durationSec - 0.04);
+      masterGain.gain.linearRampToValueAtTime(0.0001, now + durationSec);
+
+      masterGain.connect(this.audioCtx.destination);
+
+      const oscList = [];
+      freqs.forEach(freq => {
+        const osc = this.audioCtx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        osc.connect(masterGain);
+        osc.start(now);
+        osc.stop(now + durationSec);
+        oscList.push(osc);
+      });
+
+      // Cleanup
+      setTimeout(() => {
+        try {
+          masterGain.disconnect();
+          oscList.forEach(o => { try { o.disconnect(); } catch (e) { } });
+        } catch (e) { }
+      }, durationMs + 100);
+    } catch (err) {
+      console.warn('Could not play acoustic beacon chime:', err);
     }
   }
 
@@ -109,7 +321,12 @@ class AudioDSPClient {
    * @returns {Promise<Object>} { timestampStart, timestampStop, dominantPeaks, normalizedSpectrum }
    */
   async captureSample(durationMs = 3000, onProgress = null) {
-    const hasMic = await this.requestRawMicrophone();
+    if (!this.isMicActive) {
+      await this.requestRawMicrophone();
+    }
+    if (!this.stream || !this.analyser) {
+      throw new Error('MICROPHONE_PERMISSION_DENIED');
+    }
     const timestampStart = Date.now();
     const binCount = this.analyser ? this.analyser.frequencyBinCount : 128;
     const accumulated = new Array(binCount).fill(0);
@@ -164,8 +381,8 @@ class AudioDSPClient {
 
     const peaks = [];
     for (let i = 2; i < spectrum.length - 2; i++) {
-      // Local maximum check
-      if (spectrum[i] > spectrum[i - 1] && spectrum[i] > spectrum[i + 1] && spectrum[i] > 0.04) {
+      // Local maximum check above noise floor threshold (0.08 on 0.0-1.0 scale)
+      if (spectrum[i] > spectrum[i - 1] && spectrum[i] > spectrum[i + 1] && spectrum[i] > 0.08) {
         const freqHz = Math.round(i * binWidthHz);
         // Prioritize the classroom Sweet Spot (150Hz - 2000Hz)
         let weight = 1.0;

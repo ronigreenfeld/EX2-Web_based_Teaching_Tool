@@ -104,12 +104,19 @@ test('SessionCoordinator - Updates session settings dynamically (Sample count, q
   assert.strictEqual(session.sampleCount, 3);
   assert.strictEqual(session.quorumThreshold, 2);
   assert.strictEqual(session.allowHybrid, false);
+  assert.strictEqual(session.enableSpeechEnvelope, true); // Default true in Waterfall model
+  assert.strictEqual(session.enableRoomBaseline, true); // Default true in Waterfall model
+  assert.strictEqual(session.enableBeacon, true); // Default true in Waterfall model
 
   const updated = coordinator.updateSettings(pin, {
     sampleCount: 5,
     allowHybrid: true,
     zoomPasscode: 'CLASS_ZOOM_99',
-    scheduleMode: 'auto_random'
+    scheduleMode: 'auto_random',
+    verificationMode: 'spectral_only',
+    enableSpeechEnvelope: false,
+    enableRoomBaseline: false,
+    enableBeacon: false
   });
 
   assert.strictEqual(updated.sampleCount, 5);
@@ -117,6 +124,10 @@ test('SessionCoordinator - Updates session settings dynamically (Sample count, q
   assert.strictEqual(updated.allowHybrid, true);
   assert.strictEqual(updated.zoomPasscode, 'CLASS_ZOOM_99');
   assert.strictEqual(updated.scheduleMode, 'auto_random');
+  assert.strictEqual(updated.verificationMode, 'spectral_only');
+  assert.strictEqual(updated.enableSpeechEnvelope, false);
+  assert.strictEqual(updated.enableRoomBaseline, false);
+  assert.strictEqual(updated.enableBeacon, false);
 });
 
 test('SessionCoordinator - Remote/Zoom hybrid attendance validation', () => {

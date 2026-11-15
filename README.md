@@ -27,8 +27,8 @@ EduFlow transforms university lectures by replacing fragmented, single-purpose t
 ![EduFlow Architecture Diagram](./docs/assets/eduflow_architecture.jpg)
 
 ### Why It Wins (Core Innovations):
-* **Anti-WhatsApp Presence Verification**: Ambient acoustic fingerprinting (HVAC hum, room reverberation, subtle acoustic anchors) rejects remote students entering forwarded PINs.
-* **Zero Battery Drain & Full Privacy**: Microphones activate for **only 3 seconds** upon on-demand user verification. Zero continuous listening; zero raw audio recorded or stored.
+* **Anti-WhatsApp Presence Verification**: 2-Stage Waterfall Verification (Stage 1 Speech Envelope Correlation + Stage 2 Harmonic Beacon Chime at second 24) rejects remote students entering forwarded PINs.
+* **Zero Battery Drain & Full Privacy**: Microphones activate for **only 3 seconds** upon on-demand user verification; tracks close immediately upon verification. Zero continuous listening; zero raw audio recorded or stored.
 * **Anonymous Q&A Backchannel & Upvoting**: Students submit questions publicly or anonymously; peer upvoting dynamically surfaces critical difficulties to the lecturer console.
 * **In-Situ Assessment & Word Clouds**: 30-second comprehension micro-polls with real-time animated charts (`Chart.js`) and dynamic icebreaker word clouds (`d3-cloud`).
 * **Silent Dynamic Pace Meter**: Discreet, 5-minute decaying sentiment gauge (*Too Fast / Confused / Good Pace*) visible *strictly* to the lecturer, eliminating student embarrassment.
@@ -75,7 +75,7 @@ All formal engineering specifications (IEEE 830 compliant) are maintained in the
 
 1. **Min 0–2 (Unified Setup)**: Lecturer launches session on projector (single PIN: `4821`, automated scheduler armed).
 2. **Min 2–4 (Onboarding & Icebreaker)**: Students scan QR/PIN into PWA; lecturer triggers dynamic Word Cloud ("Describe Concurrency in 1 word") $\rightarrow$ animated keyword cloud displays live on projector.
-3. **Min 4–6 (Acoustic Checkpoint)**: Checkpoint fires $\rightarrow$ In-room student taps "Verify", captures 3s ambient slice, and passes verification ($\text{Sim} \ge 85\%$). Remote / unverified spoof attempt without classroom ambient sound is rejected with Acoustic Mismatch ($\text{Sim} \le 28\%$).
+3. **Min 4–6 (Acoustic Checkpoint)**: Checkpoint fires (25s window) $\rightarrow$ In-room student taps "Verify", captures 3s speech envelope slice, and passes Stage 1 verification ($r \ge 0.60$, mic closes immediately). Remote / unverified spoof attempt without classroom sound is rejected ($r \le 0.25$).
 4. **Min 6–8 (Micro-Poll & Anonymous Q&A)**: Lecturer launches 30s comprehension poll $\rightarrow$ students vote on mobile $\rightarrow$ live animated `Chart.js` bar chart renders on projector. Student posts anonymous question $\rightarrow$ peers upvote to #1 rank.
 5. **Min 8–10 (Silent Pace & Gradebook Export)**: Student taps pace feedback $\rightarrow$ lecturer discreet gauge updates. Lecturer clicks "Export XLSX" $\rightarrow$ complete attendance and engagement audit log downloaded.
 

@@ -18,6 +18,7 @@ let searchQuery = '';
 let dspClient = null;
 let hostStreamInterval = null;
 let checkpointCountdownTimer = null;
+let beaconChimeTimeout = null;
 let visualizerRunning = false;
 
 // Auto Scheduler State
@@ -282,6 +283,66 @@ function setupEventListeners() {
     });
   }
 
+  // 14b. Acoustic Verification Engine Mode & Guardrails
+  const engineSelect = document.getElementById('verificationEngineSelect');
+  if (engineSelect) {
+    engineSelect.addEventListener('change', () => {
+      updateSessionSettings({ verificationMode: engineSelect.value });
+    });
+  }
+
+  const speechEnvelopeCheckbox = document.getElementById('enableSpeechEnvelopeCheckbox');
+  const speechEnvelopeToggle = document.getElementById('speechEnvelopeToggle');
+  if (speechEnvelopeToggle) {
+    speechEnvelopeToggle.addEventListener('change', () => {
+      if (speechEnvelopeCheckbox) speechEnvelopeCheckbox.checked = speechEnvelopeToggle.checked;
+      updateSessionSettings({ enableSpeechEnvelope: speechEnvelopeToggle.checked });
+    });
+  }
+  if (speechEnvelopeCheckbox) {
+    speechEnvelopeCheckbox.addEventListener('change', () => {
+      if (speechEnvelopeToggle) speechEnvelopeToggle.checked = speechEnvelopeCheckbox.checked;
+      updateSessionSettings({ enableSpeechEnvelope: speechEnvelopeCheckbox.checked });
+    });
+  }
+
+  const baselineCheckbox = document.getElementById('enableRoomBaselineCheckbox');
+  const roomBaselineToggle = document.getElementById('roomBaselineToggle');
+  if (roomBaselineToggle) {
+    roomBaselineToggle.addEventListener('change', () => {
+      if (baselineCheckbox) baselineCheckbox.checked = roomBaselineToggle.checked;
+      updateSessionSettings({ enableRoomBaseline: roomBaselineToggle.checked });
+    });
+  }
+  if (baselineCheckbox) {
+    baselineCheckbox.addEventListener('change', () => {
+      if (roomBaselineToggle) roomBaselineToggle.checked = baselineCheckbox.checked;
+      updateSessionSettings({ enableRoomBaseline: baselineCheckbox.checked });
+    });
+  }
+
+  const beaconChimeToggle = document.getElementById('beaconChimeToggle');
+  const beaconCheckbox = document.getElementById('enableBeaconCheckbox');
+  if (beaconChimeToggle) {
+    beaconChimeToggle.addEventListener('change', () => {
+      if (beaconCheckbox) beaconCheckbox.checked = beaconChimeToggle.checked;
+      updateSessionSettings({ enableBeacon: beaconChimeToggle.checked });
+    });
+  }
+  if (beaconCheckbox) {
+    beaconCheckbox.addEventListener('change', () => {
+      if (beaconChimeToggle) beaconChimeToggle.checked = beaconCheckbox.checked;
+      updateSessionSettings({ enableBeacon: beaconCheckbox.checked });
+    });
+  }
+
+  const testBeaconBtn = document.getElementById('testBeaconBtn');
+  if (testBeaconBtn) {
+    testBeaconBtn.addEventListener('click', () => {
+      dspClient.playAcousticBeacon([1850, 2450, 3100], 650);
+    });
+  }
+
   // 15. Table Filter Tabs
   const filterTabs = document.querySelectorAll('.filter-tab');
   filterTabs.forEach(tab => {
@@ -308,12 +369,19 @@ function setupEventListeners() {
  */
 async function createOrLoadSession(courseId = 'CS101') {
   try {
+    const speechToggle = document.getElementById('speechEnvelopeToggle');
+    const baselineToggle = document.getElementById('roomBaselineToggle');
+    const beaconToggle = document.getElementById('beaconChimeToggle');
+
     const res = await fetch('/api/session/create', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         courseId,
-        sampleCount: 1
+        sampleCount: 1,
+        enableSpeechEnvelope: speechToggle ? speechToggle.checked : true,
+        enableRoomBaseline: baselineToggle ? baselineToggle.checked : true,
+        enableBeacon: beaconToggle ? beaconToggle.checked : true
       })
     });
     const data = await res.json();
@@ -722,6 +790,12 @@ function renderRoster() {
     else if (student.mode === 'BULK_OVERRIDE_PRESENT') modeText = 'Bulk Override';
     else if (student.mode === 'MANUAL_OVERRIDE') modeText = student.overrideReason || 'Manual';
 
+    if (student.lastMethod) {
+      if (student.lastMethod === 'SPEECH_ENVELOPE') modeText += ' <span class="badge" style="font-size:0.65rem; background:rgba(14,165,233,0.15); color:var(--accent-cyan); padding:0.1rem 0.35rem;" title="Verified by Speech Cadence Correlation">🎙️ Speech</span>';
+      else if (student.lastMethod === 'HARMONIC_BEACON_CHORD') modeText += ' <span class="badge" style="font-size:0.65rem; background:rgba(234,179,8,0.15); color:var(--accent-yellow); padding:0.1rem 0.35rem;" title="Verified by Sec 20 Harmonic Beacon Chime">🔔 Beacon 20s</span>';
+      else if (student.lastMethod === 'ROOM_SPECTRAL') modeText += ' <span class="badge" style="font-size:0.65rem; background:rgba(168,85,247,0.15); color:#a855f7; padding:0.1rem 0.35rem;" title="Verified by Room Spectral Baseline">🏢 Room FFT</span>';
+    }
+
     let sampleProgressText = '';
     if (!currentSession || currentSession.currentCheckpoint === 0) {
       sampleProgressText = `<span class="text-subtle">0 / ${maxSamples} (Not sampled)</span>`;
@@ -757,7 +831,7 @@ function renderRoster() {
 }
 
 /**
- * Triggers an attendance checkpoint window (45s).
+ * Triggers an attendance checkpoint window (25s).
  * Automatically turns on microphone, streams live acoustic slices, and activates anchor.
  */
 async function triggerCheckpoint() {
@@ -769,12 +843,12 @@ async function triggerCheckpoint() {
   if (triggerBtn) triggerBtn.style.display = 'none';
   if (stopBtn) {
     stopBtn.style.display = 'inline-flex';
-    stopBtn.innerHTML = '🛑 Stop Checkpoint Now (45s)';
+    stopBtn.innerHTML = '🛑 Stop Checkpoint Now (25s)';
   }
 
   const statusBadge = document.getElementById('activeCheckpointBadge');
   if (statusBadge) {
-    statusBadge.textContent = 'CHECKPOINT ACTIVE (45s)';
+    statusBadge.textContent = 'CHECKPOINT ACTIVE (25s)';
     statusBadge.className = 'badge-status badge-present';
   }
 
@@ -809,16 +883,45 @@ async function triggerCheckpoint() {
   const nextCheckpointIndex = (currentSession.currentCheckpoint || 0) + 1;
   currentSession.currentCheckpoint = nextCheckpointIndex;
 
+  const checkpointDurationSec = 25;
+
   socket.emit('trigger_checkpoint', {
     pin: currentPin,
     checkpointIndex: nextCheckpointIndex,
-    durationSeconds: 45
+    durationSeconds: checkpointDurationSec
   });
+
+  // Schedule Harmonic Beacon Chime at second 20.0 (20000ms)
+  if (beaconChimeTimeout) clearTimeout(beaconChimeTimeout);
+  const chimeToggle = document.getElementById('beaconChimeToggle');
+  const isChimeEnabled = chimeToggle ? chimeToggle.checked : true;
+  if (isChimeEnabled) {
+    beaconChimeTimeout = setTimeout(() => {
+      dspClient.playAcousticBeacon([1850, 2450, 3100], 650);
+    }, 20000);
+  }
 
   if (hostStreamInterval) clearInterval(hostStreamInterval);
   hostStreamInterval = setInterval(() => {
     const slice = dspClient.getCurrentSlice();
     const sr = slice.sampleRate || (dspClient.audioCtx ? dspClient.audioCtx.sampleRate : 48000);
+
+    // Compute instantaneous linear energy in 300Hz-2500Hz for speech envelope stream
+    let speechEnergy = 0;
+    if (dspClient.analyser) {
+      const binCount = dspClient.analyser.frequencyBinCount;
+      const freqData = new Float32Array(binCount);
+      dspClient.analyser.getFloatFrequencyData(freqData);
+      const binWidth = sr / (dspClient.analyser.fftSize || 512);
+      const minB = Math.max(1, Math.floor(300 / binWidth));
+      const maxB = Math.min(binCount - 1, Math.ceil(2500 / binWidth));
+      for (let i = minB; i <= maxB; i++) {
+        if (freqData[i] > -100) {
+          speechEnergy += Math.pow(10, freqData[i] / 20);
+        }
+      }
+    }
+
     socket.emit('host_audio_slice', {
       pin: currentPin,
       slice: {
@@ -826,7 +929,8 @@ async function triggerCheckpoint() {
         spectrum: slice.spectrum,
         peaks: slice.peaks,
         sampleRate: sr,
-        durationMs: 300
+        energy: parseFloat(speechEnergy.toFixed(4)),
+        durationMs: 150
       }
     });
 
@@ -839,9 +943,9 @@ async function triggerCheckpoint() {
     if (diagSREl) {
       diagSREl.textContent = (sr / 1000).toFixed(1) + ' kHz';
     }
-  }, 300);
+  }, 150);
 
-  let remaining = 45;
+  let remaining = checkpointDurationSec;
   if (checkpointCountdownTimer) clearInterval(checkpointCountdownTimer);
   checkpointCountdownTimer = setInterval(() => {
     remaining--;
@@ -858,6 +962,11 @@ async function triggerCheckpoint() {
  */
 async function stopCheckpointMidway() {
   if (!currentPin) return;
+
+  if (beaconChimeTimeout) {
+    clearTimeout(beaconChimeTimeout);
+    beaconChimeTimeout = null;
+  }
 
   // Immediately release microphone hardware and stop acoustic anchor
   dspClient.stopAcousticAnchor();
@@ -909,7 +1018,7 @@ function onCheckpointClosed(checkpointIndex, stoppedByLecturer) {
   if (stopBtn) stopBtn.style.display = 'none';
   if (triggerBtn) {
     triggerBtn.style.display = 'inline-flex';
-    triggerBtn.innerHTML = '⏱️ Trigger Attendance Check (45s)';
+    triggerBtn.innerHTML = '⏱️ Trigger Attendance Check (25s)';
   }
 
   const statusBadge = document.getElementById('activeCheckpointBadge');
@@ -1008,6 +1117,29 @@ function applySettingsToUI(settings) {
       }
     }
   }
+
+  if (settings.verificationMode !== undefined) {
+    const engineSelect = document.getElementById('verificationEngineSelect');
+    if (engineSelect) engineSelect.value = settings.verificationMode;
+  }
+  if (settings.enableSpeechEnvelope !== undefined) {
+    const speechCheckbox = document.getElementById('enableSpeechEnvelopeCheckbox');
+    if (speechCheckbox) speechCheckbox.checked = Boolean(settings.enableSpeechEnvelope);
+    const speechToggle = document.getElementById('speechEnvelopeToggle');
+    if (speechToggle) speechToggle.checked = Boolean(settings.enableSpeechEnvelope);
+  }
+  if (settings.enableRoomBaseline !== undefined) {
+    const baselineCheckbox = document.getElementById('enableRoomBaselineCheckbox');
+    if (baselineCheckbox) baselineCheckbox.checked = Boolean(settings.enableRoomBaseline);
+    const roomBaselineToggle = document.getElementById('roomBaselineToggle');
+    if (roomBaselineToggle) roomBaselineToggle.checked = Boolean(settings.enableRoomBaseline);
+  }
+  if (settings.enableBeacon !== undefined) {
+    const beaconChimeToggle = document.getElementById('beaconChimeToggle');
+    if (beaconChimeToggle) beaconChimeToggle.checked = Boolean(settings.enableBeacon);
+    const beaconCheckbox = document.getElementById('enableBeaconCheckbox');
+    if (beaconCheckbox) beaconCheckbox.checked = Boolean(settings.enableBeacon);
+  }
 }
 
 /**
@@ -1025,7 +1157,7 @@ function startAutoScheduler() {
 
     if (autoSchedulerRemainingSec <= 0) {
       triggerCheckpoint();
-      autoSchedulerRemainingSec = autoSchedulerIntervalSec + 45;
+      autoSchedulerRemainingSec = autoSchedulerIntervalSec + 25;
     }
   }, 1000);
 }

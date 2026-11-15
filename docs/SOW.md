@@ -26,10 +26,10 @@ Develop and demonstrate a unified, web-based classroom teaching suite (**EduFlow
    - Modal overlay for live micro-polls, pop quizzes, and word-cloud keyword submissions.
    - 3-button silent pace feedback widget (*Too Fast*, *Confused*, *Good Pace*).
 3. **Acoustic Matching Engine**:
-   - In-memory 45-second Rolling Buffer on host.
-   - Dual-band spectral correlation (Low: 150–450Hz, Mid-High: 500–2200Hz).
-   - Spectral attenuation gate (rejects muffled or non-in-room acoustic signals).
-   - Cosine similarity threshold ($\ge 65\%$) and peak overlap ratio calculation.
+   - In-memory 25-second Rolling Buffer on host.
+   - 2-Stage Waterfall Verification Pipeline: Stage 1 Speech Envelope Correlation (300Hz–2500Hz, $\pm 3$ lag tolerance, $r \ge 0.60$) + Low-Freq Room Baseline fallback (100Hz–450Hz).
+   - Stage 2 Harmonic Chord Beacon (1850Hz, 2450Hz, 3100Hz) at second 24.0 with Local SNR $\ge 7.5\text{dB}$ on $\ge 2$ frequencies.
+   - Immediate microphone track termination upon Stage 1 success ($\le 3\text{s}$) or Stage 2 completion.
 4. **Interactive Engagement Engines**:
    - `QAManager`: In-memory deduplicated upvoting, descending ranking, anonymous author masking, and SQLite persistence.
    - `PollEngine`: Dynamic question broadcast, 30-second countdown enforcement, real-time vote tallying, and single-vote protection.

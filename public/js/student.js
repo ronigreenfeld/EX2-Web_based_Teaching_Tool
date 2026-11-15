@@ -48,6 +48,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const pinInput = document.getElementById('inputPin');
     if (pinInput) pinInput.value = pinFromUrl;
   }
+
+  // Demo presentation mode: Auto-login as Liam (20102) if no student identity is saved
+  const isDemo = urlParams.get('demo') === '1' || (window.parent && window.parent !== window);
+  if (isDemo && (!savedIdentity || !savedIdentity.studentId)) {
+    loginStudentById('20102');
+  }
 });
 
 /**
@@ -124,6 +130,43 @@ function clearSavedIdentity() {
   if (autoBadge) autoBadge.style.display = 'none';
 
   showStudentLogin();
+}
+
+let demoLecturerPin = null;
+
+/**
+ * Programmatically logs in as a recognized student by ID.
+ * Updates input field, dispatches input events, fetches courses, and auto-joins if session is open.
+ */
+async function loginStudentById(studentId) {
+  if (!studentId) return;
+
+  const loginInput = document.getElementById('loginStudentId');
+  if (loginInput) {
+    loginInput.value = studentId;
+    loginInput.dispatchEvent(new Event('input', { bubbles: true }));
+    loginInput.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  await fetchStudentEnrolledCourses(studentId);
+
+  const profile = {
+    studentId,
+    fullName: detectedFullName || `Student ${studentId}`,
+    token: (savedIdentity && savedIdentity.token) || ''
+  };
+
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+  savedIdentity = profile;
+  studentInfo = profile;
+
+  showStudentHub(profile);
+
+  // If in demo mode or lecture PIN is active, auto-join lecture
+  const targetPin = currentPin || demoLecturerPin;
+  if (targetPin) {
+    await joinLectureWithPin(targetPin);
+  }
 }
 
 /**
@@ -391,38 +434,26 @@ function setupEventListeners() {
   if (loginForm) {
     loginForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+      e.stopPropagation();
       const studentIdInput = document.getElementById('loginStudentId');
       const studentId = studentIdInput ? studentIdInput.value.trim() : '';
       if (!studentId) {
         alert('Please enter your Student ID.');
         return;
       }
-
-      await fetchStudentEnrolledCourses(studentId);
-
-      const profile = {
-        studentId,
-        fullName: detectedFullName || `Student ${studentId}`,
-        token: (savedIdentity && savedIdentity.token) || ''
-      };
-
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
-      savedIdentity = profile;
-      studentInfo = profile;
-
-      showStudentHub(profile);
+      await loginStudentById(studentId);
     });
   }
 
-  // Demo Quick Select Chips
+  // Demo Quick Select Chips (Login Screen & Hub Screen)
   const demoChips = document.querySelectorAll('.demo-chip');
   demoChips.forEach(chip => {
-    chip.addEventListener('click', () => {
+    chip.addEventListener('click', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
       const id = chip.getAttribute('data-id');
-      const loginInput = document.getElementById('loginStudentId');
-      if (loginInput) loginInput.value = id;
-      if (loginForm) {
-        loginForm.requestSubmit ? loginForm.requestSubmit() : loginForm.dispatchEvent(new Event('submit'));
+      if (id) {
+        await loginStudentById(id);
       }
     });
   });
@@ -487,6 +518,38 @@ function setupEventListeners() {
     });
   }
 
+  // Standby Screen: Pre-check Microphone Permission
+  const testMicBtn = document.getElementById('testMicPermissionBtn');
+  const micStatusTitle = document.getElementById('micStatusTitle');
+  const micStatusText = document.getElementById('micStatusText');
+  const micStatusBanner = document.getElementById('micStatusBanner');
+
+  if (testMicBtn) {
+    testMicBtn.addEventListener('click', async () => {
+      testMicBtn.disabled = true;
+      testMicBtn.textContent = 'Testing...';
+      try {
+        await dspClient.requestRawMicrophone();
+        dspClient.terminateTracks();
+        if (micStatusTitle) micStatusTitle.textContent = '🎙️ Microphone Ready ✓';
+        if (micStatusText) micStatusText.textContent = 'Microphone verified! Ready for 3-second attendance check.';
+        if (micStatusBanner) micStatusBanner.style.borderColor = 'var(--accent-emerald)';
+        testMicBtn.textContent = '✓ Verified';
+        testMicBtn.style.color = 'var(--accent-emerald)';
+        testMicBtn.style.borderColor = 'var(--accent-emerald)';
+      } catch (e) {
+        console.warn('Mic pre-check failed:', e);
+        if (micStatusTitle) micStatusTitle.textContent = '🎙️ Permission Needed ⚠️';
+        if (micStatusText) micStatusText.textContent = 'Tap lock icon (🔒) or open in Chrome to allow microphone.';
+        if (micStatusBanner) micStatusBanner.style.borderColor = 'var(--accent-red)';
+        testMicBtn.disabled = false;
+        testMicBtn.textContent = 'Allow Mic';
+        testMicBtn.style.color = 'var(--accent-red)';
+        testMicBtn.style.borderColor = 'var(--accent-red)';
+      }
+    });
+  }
+
   // Step 3: Leave Session Button (Requirement 3)
   const leaveBtn = document.getElementById('leaveSessionBtn');
   if (leaveBtn) {
@@ -544,18 +607,41 @@ function setupEventListeners() {
   }
 
   // Listen to parent frame in demo mode (Point 2: split-screen sync)
-  window.addEventListener('message', (event) => {
-    if (event.data && event.data.type === 'EDUFLOW_LECTURER_SESSION') {
-      if (studentInfo && studentInfo.studentId) {
-        fetchStudentEnrolledCourses(studentInfo.studentId);
+  window.addEventListener('message', async (event) => {
+    if (!event.data) return;
+
+    if (event.data.type === 'EDUFLOW_LECTURER_SESSION') {
+      demoLecturerPin = event.data.pin;
+
+      const pinInput = document.getElementById('inputPin');
+      if (pinInput && !pinInput.value) {
+        pinInput.value = event.data.pin;
       }
+
+      if (studentInfo && studentInfo.studentId) {
+        await fetchStudentEnrolledCourses(studentInfo.studentId);
+      }
+
+      // Auto-join lecture if in demo split view
+      const urlParams = new URLSearchParams(window.location.search);
+      const isDemo = urlParams.get('demo') === '1' || (window.parent && window.parent !== window);
+      if (isDemo && event.data.pin) {
+        if (!currentPin || currentPin !== event.data.pin) {
+          await joinLectureWithPin(event.data.pin);
+        }
+      }
+
       if (currentPin && currentPin === event.data.pin) {
         const nameEl = document.getElementById('standbyCourseName');
-        if (nameEl) nameEl.textContent = event.data.courseName;
+        if (nameEl && event.data.courseName) nameEl.textContent = event.data.courseName;
         const detailsEl = document.getElementById('standbyLessonDetails');
         if (detailsEl) {
-          detailsEl.textContent = `Lesson ${event.data.lessonNumber}: ${event.data.lessonTitle || ''} • Room ${event.data.room} • ${event.data.lecturerName}`;
+          detailsEl.textContent = `Lesson ${event.data.lessonNumber || ''}: ${event.data.lessonTitle || ''} • Room ${event.data.room || ''} • ${event.data.lecturerName || ''}`;
         }
+      }
+    } else if (event.data.type === 'EDUFLOW_DEMO_SWITCH_STUDENT') {
+      if (event.data.studentId) {
+        await loginStudentById(event.data.studentId);
       }
     }
   });
@@ -762,13 +848,16 @@ async function handleRemoteZoomVerify() {
   }
 }
 
+let checkpointPromptCountdownTimer = null;
+
 function onCheckpointTriggered(checkpointData) {
   activeCheckpoint = checkpointData;
 
-  // Stale Push Protection: If elapsed > 45s, drop it
+  const ttl = checkpointData.ttlSeconds || 25;
+  // Stale Push Protection: If elapsed > ttl + 5s, drop it
   const elapsedSec = (Date.now() + serverTimeOffset - checkpointData.serverTime) / 1000;
-  if (elapsedSec > 45) {
-    console.warn('Dropped stale checkpoint notification');
+  if (elapsedSec > ttl + 5) {
+    console.warn('Dropped stale checkpoint notification', { elapsedSec, ttl });
     return;
   }
 
@@ -777,20 +866,43 @@ function onCheckpointTriggered(checkpointData) {
 
   // 2. Trigger Haptic Vibration
   if (navigator.vibrate) {
-    navigator.vibrate([300, 150, 300, 150, 500]);
+    try { navigator.vibrate([300, 150, 300, 150, 500]); } catch (e) {}
   }
 
   // 3. Dispatch System Notification (Lock Screen / Notification Bar)
   dispatchSystemNotification(checkpointData);
 
-  // 4. Switch UI to active checkpoint modal
-  document.getElementById('studentStandbyScreen').style.display = 'none';
+  // 4. Switch UI to active checkpoint modal (hide all other views)
+  const loginScreen = document.getElementById('studentLoginScreen');
+  if (loginScreen) loginScreen.style.display = 'none';
+  const hubScreen = document.getElementById('studentHubScreen');
+  if (hubScreen) hubScreen.style.display = 'none';
+  const standbyScreen = document.getElementById('studentStandbyScreen');
+  if (standbyScreen) standbyScreen.style.display = 'none';
+  const portalScreen = document.getElementById('studentCoursePortalScreen');
+  if (portalScreen) portalScreen.style.display = 'none';
+
   document.getElementById('studentCheckpointScreen').style.display = 'block';
   document.getElementById('checkpointPromptView').style.display = 'block';
   document.getElementById('checkpointSamplingView').style.display = 'none';
   document.getElementById('checkpointResultView').style.display = 'none';
 
   document.getElementById('checkpointNumberTitle').textContent = `Attendance Check #${checkpointData.checkpointIndex}`;
+
+  // 5. Start Live 25s Countdown on Student Screen
+  let remainingPromptSec = Math.max(1, Math.round(ttl - Math.max(0, elapsedSec)));
+  const promptCountdownEl = document.getElementById('checkpointPromptCountdown');
+  if (promptCountdownEl) promptCountdownEl.textContent = remainingPromptSec;
+
+  if (checkpointPromptCountdownTimer) clearInterval(checkpointPromptCountdownTimer);
+  checkpointPromptCountdownTimer = setInterval(() => {
+    remainingPromptSec--;
+    if (promptCountdownEl) promptCountdownEl.textContent = Math.max(0, remainingPromptSec);
+    if (remainingPromptSec <= 0) {
+      clearInterval(checkpointPromptCountdownTimer);
+      checkpointPromptCountdownTimer = null;
+    }
+  }, 1000);
 }
 
 /**
@@ -801,7 +913,7 @@ function dispatchSystemNotification(checkpointData) {
 
   const title = `EduFlow: Active Attendance Check! ⚡`;
   const options = {
-    body: `Lecturer started attendance check (#${checkpointData.checkpointIndex}) - Tap to verify presence (45s)!`,
+    body: `Lecturer started attendance check (#${checkpointData.checkpointIndex}) - Tap to verify presence (25s)!`,
     icon: '/docs/assets/eduflow_ui_mockup.jpg',
     badge: '/docs/assets/eduflow_ui_mockup.jpg',
     vibrate: [300, 150, 300, 150, 500],
@@ -909,22 +1021,33 @@ function updateNotificationBannerState() {
 }
 
 function onCheckpointClosed(stoppedByLecturer) {
+  if (checkpointPromptCountdownTimer) {
+    clearInterval(checkpointPromptCountdownTimer);
+    checkpointPromptCountdownTimer = null;
+  }
   const activePrompt = document.getElementById('checkpointPromptView');
   const activeSampling = document.getElementById('checkpointSamplingView');
 
-  if ((activePrompt && activePrompt.style.display !== 'none') || 
-      (activeSampling && activeSampling.style.display !== 'none')) {
-    if (stoppedByLecturer) {
-      alert('Attendance check was closed early by the lecturer.');
-    } else {
-      alert('Attendance check window has closed (45s window expired).');
-    }
+  // If student is actively sampling in-flight, DO NOT disrupt them!
+  // Let the verification sample complete and show the result card.
+  if (activeSampling && activeSampling.style.display !== 'none') {
+    console.log('Checkpoint window reached 25s, but sampling is actively in-flight; letting it complete.');
+    return;
+  }
+
+  // Only return to standby if the user never initiated sampling
+  if (activePrompt && activePrompt.style.display !== 'none') {
     returnToStandby();
   }
 }
 
 async function startAcousticVerification() {
   if (!activeCheckpoint) return;
+
+  if (checkpointPromptCountdownTimer) {
+    clearInterval(checkpointPromptCountdownTimer);
+    checkpointPromptCountdownTimer = null;
+  }
 
   // Switch to 3-second animated countdown
   document.getElementById('checkpointPromptView').style.display = 'none';
@@ -938,24 +1061,28 @@ async function startAcousticVerification() {
     document.getElementById('simulateHallwayToggle').checked : false;
 
   try {
-    // 3-second raw audio capture via Web Audio API
-    const sampleResult = await dspClient.captureSample(3000, (remainingSec) => {
+    // Stage 1: 3-second Speech Envelope & Baseline capture (60 frames @ 50ms)
+    const sampleResult = await dspClient.captureSpeechEnvelope(3000, (remainingSec) => {
       countdownText.textContent = remainingSec > 0 ? remainingSec.toString() : '1';
     });
 
     countdownText.textContent = '...';
 
-    // Send payload to server
+    const currentStudentId = (studentInfo && studentInfo.studentId) || (savedIdentity && savedIdentity.studentId) || '20102';
+
+    // Send Stage 1 payload to server
     const payload = {
       pin: currentPin,
-      studentId: studentInfo.studentId,
+      studentId: currentStudentId,
       checkpointIndex: activeCheckpoint.checkpointIndex,
       timestampStart: sampleResult.timestampStart,
       timestampStop: sampleResult.timestampStop,
       serverTimeOffset,
+      speechEnvelope: sampleResult.speechEnvelope,
       dominantPeaks: sampleResult.dominantPeaks,
       normalizedSpectrum: sampleResult.normalizedSpectrum,
       sampleRate: sampleResult.sampleRate || (dspClient.audioCtx ? dspClient.audioCtx.sampleRate : 44100),
+      stage: 1,
       isSimulatedHallway
     };
 
@@ -966,12 +1093,109 @@ async function startAcousticVerification() {
     });
 
     const verifyResult = await res.json();
+
+    // If Stage 1 is verified: close mic tracks immediately and show success!
+    if (verifyResult.isVerified) {
+      dspClient.terminateTracks();
+      showVerificationResult(verifyResult);
+      return;
+    }
+
+    // If Stage 1 is inconclusive (quiet room), standby for Stage 2 Beacon at second 20
+    if (verifyResult.status === 'AWAIT_STAGE_2') {
+      countdownText.textContent = '⏱️';
+      const promptEl = document.getElementById('samplingPromptText');
+      if (promptEl) {
+        promptEl.textContent = 'Syncing with beacon chime (second 20)...';
+      }
+
+      // Calculate time until second 20.0 (beacon chime)
+      // expiresAt is 25s from trigger. Second 20 is (expiresAt - 5000ms)
+      const targetTimeMs = (verifyResult.expiresAt || activeCheckpoint.expiresAt || (Date.now() + 10000)) - 5000;
+      const nowServer = Date.now() + serverTimeOffset;
+      // Start listening 1500ms before second 20.0 (at second 18.5) to capture a wide 3.0s window (sec 18.5 - 21.5)
+      const waitMs = Math.max(0, targetTimeMs - nowServer - 1500);
+
+      await new Promise(r => setTimeout(r, waitMs));
+
+      // Capture 3000ms FFT slice covering second 18.5 to 21.5 (fftSize = 4096)
+      const stage2Sample = await dspClient.captureFftDbSlice(3000, 4096);
+      dspClient.terminateTracks(); // Terminate mic tracks permanently!
+
+      const res2 = await fetch('/api/attendance/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...payload,
+          stage: 2,
+          fftDbArray: stage2Sample.fftDbArray,
+          fftSize: 4096,
+          sampleRate: stage2Sample.sampleRate
+        })
+      });
+
+      const finalResult = await res2.json();
+      showVerificationResult(finalResult);
+      return;
+    }
+
+    // Default: failed or rejected (hallway / closed)
+    dspClient.terminateTracks();
     showVerificationResult(verifyResult);
 
   } catch (err) {
     console.error('Verification error:', err);
-    alert('Microphone error during acoustic capture. Please retry.');
-    returnToStandby();
+    dspClient.terminateTracks();
+    if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError' || err.message === 'MICROPHONE_PERMISSION_DENIED' || err.message === 'MICROPHONE_NOT_SUPPORTED') {
+      showMicPermissionRequiredUI(err);
+    } else {
+      alert('Microphone error during acoustic capture: ' + (err.message || 'Please retry.'));
+      returnToStandby();
+    }
+  }
+}
+
+function showMicPermissionRequiredUI(err) {
+  document.getElementById('checkpointSamplingView').style.display = 'none';
+  document.getElementById('checkpointResultView').style.display = 'block';
+
+  const card = document.getElementById('resultCardContent');
+  const retryContainer = document.getElementById('retryActionContainer');
+  const retryBtn = document.getElementById('retrySamplingBtn');
+
+  // Check if opened inside social media in-app browser
+  const ua = navigator.userAgent || '';
+  const isSocialInApp = /FBAN|FBAV|Instagram|WhatsApp|Line|Snapchat/i.test(ua);
+
+  card.className = 'result-card danger';
+  card.innerHTML = `
+    <div style="font-size: 3rem; margin-bottom: 0.5rem;">🎙️❌</div>
+    <h2 class="text-red" style="font-size: 1.4rem; margin-bottom: 0.3rem;">Microphone Permission Blocked</h2>
+    <p style="font-size: 0.95rem; font-weight: 700; color: var(--text-main); margin-bottom: 0.8rem;">
+      Microphone access is required to verify classroom acoustics
+    </p>
+
+    <div style="background: var(--bg-secondary); border: 1.5px dashed var(--accent-red); border-radius: 10px; padding: 0.9rem; text-align: left; font-size: 0.82rem; line-height: 1.5; color: var(--text-muted); margin-bottom: 1rem;">
+      ${isSocialInApp ? `
+        <div style="background: rgba(239, 68, 68, 0.12); border-left: 3px solid var(--accent-red); padding: 0.45rem 0.6rem; border-radius: 4px; margin-bottom: 0.6rem; color: var(--text-main); font-weight: 600;">
+          ⚠️ <strong>In-App Browser Detected:</strong> You opened this link inside an app (WhatsApp / Social). In-app browsers block microphone permissions!
+        </div>
+        <p style="margin: 0 0 0.5rem 0;"><strong>Step 1:</strong> Tap the top-right menu (<strong>⋮</strong> or share icon) and select <strong>"Open in Chrome" / "Open in Browser"</strong>.</p>
+      ` : `
+        <p style="margin: 0 0 0.5rem 0;"><strong>1. Tap the Lock (🔒) Icon:</strong> In your browser address bar next to the URL, tap the lock or site settings icon.</p>
+        <p style="margin: 0 0 0.5rem 0;"><strong>2. Allow Microphone:</strong> Set <strong>Microphone</strong> from <em>Blocked</em> to <strong>Allow</strong>.</p>
+      `}
+      <p style="margin: 0;"><strong>3. Click below</strong> to trigger permission prompt and sample.</p>
+    </div>
+  `;
+
+  if (retryContainer) {
+    retryContainer.style.display = 'block';
+    if (retryBtn) {
+      retryBtn.textContent = '🎙️ Allow Microphone & Retry';
+      retryBtn.className = 'btn btn-primary';
+      retryBtn.style.background = 'var(--accent-emerald)';
+    }
   }
 }
 
@@ -998,11 +1222,58 @@ function showVerificationResult(result) {
     diagScore.className = result.isVerified ? 'text-emerald' : 'text-red';
   }
 
+  const methodLabel = result.method === 'HARMONIC_BEACON_CHORD' ? 'Option 3: 🔔 Harmonic Beacon Chime' :
+                      (result.method === 'SPEECH_ENVELOPE' ? 'Option 1: 🎙️ Speech Cadence Rhythm' :
+                      (result.method === 'ROOM_SPECTRAL' ? 'Option 2: 🏢 Room Spectral Baseline' : (result.methodLabel || 'Acoustic Signature Match')));
+
+  const debugDetails = result.debugDetails || {};
+  let metricDetail = '';
+  if (result.method === 'SPEECH_ENVELOPE') {
+    metricDetail = `Pearson Correlation r = ${(result.correlation !== undefined ? (result.correlation * 100).toFixed(1) + '%' : (debugDetails.pearsonR !== undefined ? (debugDetails.pearsonR * 100).toFixed(1) + '%' : 'N/A'))} (Threshold ≥ 60%)`;
+  } else if (result.method === 'HARMONIC_BEACON_CHORD') {
+    const tonesCount = debugDetails.detectedCount !== undefined ? debugDetails.detectedCount : 0;
+    metricDetail = `Beacon Tones Detected: ${tonesCount}/3 (Local SNR ≥ 5.0dB on 1850Hz, 2450Hz, 3100Hz)`;
+    if (Array.isArray(debugDetails.snrDetails) && debugDetails.snrDetails.length > 0) {
+      const breakdown = debugDetails.snrDetails.map(d => 
+        `• ${d.freq}Hz: SNR ${d.snrDb}dB (Peak: ${d.peakDb}dB, Floor: ${d.localNoiseFloorDb}dB) ${d.detected ? '✓' : '✗'}`
+      ).join('<br>');
+      metricDetail += `<div style="margin-top:0.35rem; padding:0.35rem; background:rgba(0,0,0,0.15); border-radius:4px; font-size:0.68rem; line-height:1.4;">${breakdown}</div>`;
+    }
+  } else if (result.method === 'ROOM_SPECTRAL') {
+    const cosVal = result.cosineSimilarity !== undefined ? result.cosineSimilarity : (debugDetails.cosineSimilarity !== undefined ? debugDetails.cosineSimilarity : null);
+    const peakVal = result.peakOverlapRatio !== undefined ? result.peakOverlapRatio : (debugDetails.peakOverlapRatio !== undefined ? debugDetails.peakOverlapRatio : null);
+    const cosText = cosVal !== null ? (cosVal * 100).toFixed(1) + '%' : 'N/A';
+    const peakText = peakVal !== null ? (peakVal * 100).toFixed(1) + '%' : 'N/A';
+    metricDetail = `Cosine Sim: ${cosText} (Target ≥ 50%) | Peak Overlap: ${peakText} (Target ≥ 40%)<br>Combined Match Score: ${result.confidenceScore}% (Threshold ≥ 60%)`;
+  } else {
+    metricDetail = result.reason || 'Verification evaluated';
+  }
+
+  const baselineStateText = debugDetails.enableRoomBaseline !== undefined ? 
+    (debugDetails.enableRoomBaseline ? '🏢 Layer 2 Active (Fallback ON)' : '🚫 Layer 2 Disabled (Bypassed)') : 
+    'Standard Pipeline';
+
   const diagSnippet = `
-    <div style="margin-top: 0.8rem; padding: 0.5rem; background: rgba(0,0,0,0.2); border-radius: 6px; font-size: 0.72rem; font-family: var(--font-mono); text-align: left; color: var(--text-subtle);">
-      <div>🔬 <strong>Classroom Acoustic Diagnostics:</strong></div>
-      <div>Score: Cosine ${(result.cosineSimilarity !== undefined ? (result.cosineSimilarity * 100).toFixed(1) : 0)}% | Overlap ${(result.peakOverlapRatio !== undefined ? (result.peakOverlapRatio * 100).toFixed(0) : 0)}%</div>
-      <div>Sample Rate: Student ${(result.studentSampleRate || 44100) / 1000}kHz / Host ${(result.hostSampleRate || 48000) / 1000}kHz</div>
+    <div style="margin-top: 1rem; padding: 0.75rem 0.9rem; background: var(--bg-secondary); border: 1.5px dashed var(--accent-cyan); border-radius: 8px; text-align: left; font-size: 0.78rem;">
+      <div style="font-weight: 800; color: var(--accent-cyan); display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
+        <span>🔬 [DEBUG INSPECTION] Verification Breakdown:</span>
+        <span class="badge" style="font-size: 0.65rem; background: var(--accent-cyan-light); color: var(--accent-cyan);">${result.stage ? 'Stage ' + result.stage : 'Direct'}</span>
+      </div>
+      <div style="margin-bottom: 0.25rem;">
+        <span class="text-subtle">Verified via Option:</span>
+        <strong style="color: var(--text-main);">${methodLabel}</strong>
+      </div>
+      <div style="margin-bottom: 0.25rem;">
+        <span class="text-subtle">Engine Metric:</span>
+        <code style="font-family: var(--font-mono); color: ${result.isVerified ? 'var(--accent-emerald)' : 'var(--accent-red)'}; font-weight: 700;">${metricDetail}</code>
+      </div>
+      <div style="margin-bottom: 0.25rem;">
+        <span class="text-subtle">Room Baseline Config:</span>
+        <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600;">${baselineStateText}</span>
+      </div>
+      <div style="font-size: 0.72rem; color: var(--text-subtle); margin-top: 0.4rem; border-top: 1px dotted var(--border-color); padding-top: 0.3rem;">
+        ℹ️ Note: This debug breakdown is visible for algorithm evaluation and testing.
+      </div>
     </div>
   `;
 
@@ -1012,7 +1283,7 @@ function showVerificationResult(result) {
       <div style="font-size: 3rem; margin-bottom: 0.5rem;">✅</div>
       <h2 class="text-emerald" style="font-size: 1.5rem; margin-bottom: 0.3rem;">Verified in Classroom</h2>
       <p style="font-size: 1.1rem; font-weight: 700; color: var(--text-main);">${result.confidenceScore}% Confidence Score</p>
-      <p class="text-muted" style="font-size: 0.85rem; margin-top: 0.5rem;">Room acoustic harmonics verified against lecturer host.</p>
+      <p class="text-muted" style="font-size: 0.85rem; margin-top: 0.5rem;">${result.reason || 'Room acoustic harmonics verified against lecturer host.'}</p>
       ${diagSnippet}
     `;
     // Debug Mode: Keep retry button visible on success to allow repeated testing
@@ -1041,8 +1312,18 @@ function returnToStandby() {
     clearTimeout(autoDismissTimeout);
     autoDismissTimeout = null;
   }
+  if (checkpointPromptCountdownTimer) {
+    clearInterval(checkpointPromptCountdownTimer);
+    checkpointPromptCountdownTimer = null;
+  }
   document.getElementById('studentCheckpointScreen').style.display = 'none';
-  document.getElementById('studentStandbyScreen').style.display = 'block';
+  if (currentPin) {
+    document.getElementById('studentStandbyScreen').style.display = 'block';
+  } else if (studentInfo && studentInfo.studentId) {
+    document.getElementById('studentHubScreen').style.display = 'block';
+  } else {
+    document.getElementById('studentLoginScreen').style.display = 'block';
+  }
   activeCheckpoint = null;
 }
 

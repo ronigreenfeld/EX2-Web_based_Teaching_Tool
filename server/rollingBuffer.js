@@ -1,12 +1,14 @@
 /**
  * RollingBufferManager
- * In-memory circular buffer preserving lecturer host 1-second FFT slices over 45s TTL window.
+ * In-memory circular buffer preserving lecturer host 1-second FFT slices and
+ * continuous 50ms speech energy envelope frames over a 25s TTL window.
  */
 
 class RollingBufferManager {
-  constructor(windowDurationSeconds = 45) {
+  constructor(windowDurationSeconds = 25) {
     this.windowSeconds = windowDurationSeconds;
     this.slices = []; // Array of { timestamp: number, spectrum: number[], peaks: number[] }
+    this.speechFrames = []; // Array of { timestamp: number, energy: number }
     this.isActive = false;
   }
 
@@ -15,35 +17,76 @@ class RollingBufferManager {
    */
   start() {
     this.slices = [];
+    this.speechFrames = [];
     this.isActive = true;
   }
 
   stop() {
     this.isActive = false;
     this.slices = [];
+    this.speechFrames = [];
   }
 
   /**
-   * Ingests a 1-second slice from the host monitor.
+   * Ingests audio slices and continuous speech frames from the host monitor.
    */
   ingest(slice) {
     if (!this.isActive) return;
     this.slices.push(slice);
 
+    // If slice carries speech energy frames (from 50ms interval)
+    if (Array.isArray(slice.speechFrames)) {
+      this.speechFrames.push(...slice.speechFrames);
+    } else if (typeof slice.energy === 'number') {
+      this.speechFrames.push({ timestamp: slice.timestamp || Date.now(), energy: slice.energy });
+    } else if (Array.isArray(slice.speechEnvelope)) {
+      const frameStep = (slice.durationMs || 3000) / slice.speechEnvelope.length;
+      const baseTime = slice.timestamp || Date.now();
+      slice.speechEnvelope.forEach((energy, idx) => {
+        this.speechFrames.push({ timestamp: baseTime + (idx * frameStep), energy });
+      });
+    }
+
     // Keep only the most recent N seconds
     const now = slice.timestamp || Date.now();
     const cutoff = now - (this.windowSeconds * 1000);
     this.slices = this.slices.filter(s => s.timestamp >= cutoff);
+    this.speechFrames = this.speechFrames.filter(f => f.timestamp >= cutoff);
   }
 
   /**
    * Extracts a composite baseline slice matching a student's exact sampling window.
    * @param {number} startMs - UTC start time in ms
    * @param {number} stopMs - UTC stop time in ms
-   * @returns {Object} Composite slice or most recent available slice
+   * @returns {Object} Composite slice including speechEnvelope and spectrum
    */
   extractMatchingSlice(startMs, stopMs) {
-    if (this.slices.length === 0) {
+    // If we have speechFrames, construct a 60-point speech envelope matching [startMs, stopMs]
+    let matchingSpeechEnvelope = null;
+    if (this.speechFrames.length > 0) {
+      const windowFrames = this.speechFrames.filter(f => f.timestamp >= startMs && f.timestamp <= stopMs);
+      if (windowFrames.length >= 8) {
+        // Resample/interpolate to exactly 60 points (50ms interval across 3000ms)
+        const targetCount = 60;
+        matchingSpeechEnvelope = [];
+        const step = (stopMs - startMs) / targetCount;
+        for (let i = 0; i < targetCount; i++) {
+          const t = startMs + (i * step);
+          let nearest = windowFrames[0];
+          let minDiff = Math.abs(nearest.timestamp - t);
+          for (const f of windowFrames) {
+            const diff = Math.abs(f.timestamp - t);
+            if (diff < minDiff) {
+              minDiff = diff;
+              nearest = f;
+            }
+          }
+          matchingSpeechEnvelope.push(nearest ? nearest.energy : 0);
+        }
+      }
+    }
+
+    if (this.slices.length === 0 && (!matchingSpeechEnvelope || matchingSpeechEnvelope.length === 0)) {
       return null;
     }
 
@@ -54,48 +97,41 @@ class RollingBufferManager {
       return (sStart <= stopMs && sStop >= startMs);
     });
 
-    if (matching.length === 0) {
-      // Fallback: only permit fallback if within 5 seconds of the most recent host slice
+    let averagedSpectrum = [];
+    let dominantPeaks = [];
+    let sampleRate = 48000;
+
+    if (matching.length > 0) {
+      const binCount = matching[0].spectrum ? matching[0].spectrum.length : 0;
+      if (binCount > 0) {
+        averagedSpectrum = new Array(binCount).fill(0);
+        const allPeaks = [];
+        for (const slice of matching) {
+          if (slice.spectrum) {
+            for (let i = 0; i < binCount; i++) {
+              averagedSpectrum[i] += slice.spectrum[i] || 0;
+            }
+          }
+          if (slice.peaks) allPeaks.push(...slice.peaks);
+        }
+        for (let i = 0; i < binCount; i++) averagedSpectrum[i] /= matching.length;
+        dominantPeaks = [...new Set(allPeaks)].slice(0, 5);
+      }
+      sampleRate = matching[0].sampleRate || 48000;
+    } else if (this.slices.length > 0) {
       const fallback = this.slices[this.slices.length - 1];
-      if (!fallback || Math.abs(stopMs - fallback.timestamp) > 5000) {
-        return null; // Host is not actively streaming
-      }
-      return {
-        timestampStart: startMs,
-        timestampStop: stopMs,
-        normalizedSpectrum: fallback.spectrum,
-        dominantPeaks: fallback.peaks || [],
-        sampleRate: fallback.sampleRate || 48000
-      };
+      averagedSpectrum = fallback.spectrum || [];
+      dominantPeaks = fallback.peaks || [];
+      sampleRate = fallback.sampleRate || 48000;
     }
-
-    // Average the spectrum of matching slices
-    const binCount = matching[0].spectrum.length;
-    const averagedSpectrum = new Array(binCount).fill(0);
-    const allPeaks = [];
-
-    for (const slice of matching) {
-      for (let i = 0; i < binCount; i++) {
-        averagedSpectrum[i] += slice.spectrum[i];
-      }
-      if (slice.peaks) {
-        allPeaks.push(...slice.peaks);
-      }
-    }
-
-    for (let i = 0; i < binCount; i++) {
-      averagedSpectrum[i] /= matching.length;
-    }
-
-    // Select top unique peaks
-    const uniquePeaks = [...new Set(allPeaks)].slice(0, 5);
 
     return {
       timestampStart: startMs,
       timestampStop: stopMs,
       normalizedSpectrum: averagedSpectrum,
-      dominantPeaks: uniquePeaks.length > 0 ? uniquePeaks : (matching[0].peaks || []),
-      sampleRate: matching[0].sampleRate || 48000
+      dominantPeaks: dominantPeaks.length > 0 ? dominantPeaks : (matching[0] ? matching[0].peaks : [240, 500, 1200]),
+      sampleRate,
+      speechEnvelope: matchingSpeechEnvelope
     };
   }
 }

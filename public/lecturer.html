@@ -76,8 +76,23 @@
       <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
         <!-- Checkpoint Trigger Button -->
         <button id="triggerCheckpointBtn" class="btn btn-primary btn-large">
-          ⏱️ Trigger Attendance Check (45s)
+          ⏱️ Trigger Attendance Check (25s)
         </button>
+
+        <label style="display: flex; align-items: center; gap: 0.35rem; font-size: 0.78rem; cursor: pointer; color: var(--text-muted); margin-left: 0.1rem;" title="Layer 1: Speech Cadence Rhythm correlation (300Hz - 2500Hz)">
+          <input type="checkbox" id="speechEnvelopeToggle" checked style="cursor: pointer;">
+          <span>🎙️ Speech (Layer 1)</span>
+        </label>
+
+        <label style="display: flex; align-items: center; gap: 0.35rem; font-size: 0.78rem; cursor: pointer; color: var(--text-muted); margin-left: 0.1rem;" title="Layer 2: Room Spectral Baseline fallback (150Hz - 450Hz)">
+          <input type="checkbox" id="roomBaselineToggle" checked style="cursor: pointer;">
+          <span>🏢 Baseline (Layer 2)</span>
+        </label>
+
+        <label style="display: flex; align-items: center; gap: 0.35rem; font-size: 0.78rem; cursor: pointer; color: var(--text-muted); margin-left: 0.1rem;" title="Layer 3: Play soft harmonic chime at second 20.0 to verify unconfirmed students">
+          <input type="checkbox" id="beaconChimeToggle" checked style="cursor: pointer;">
+          <span>🔔 Chime (Sec 20)</span>
+        </label>
 
         <!-- In-Situ Micro-Poll / Quiz Button -->
         <button id="openPollModalBtn" class="btn btn-primary btn-large" style="background: var(--accent-cyan); border-color: var(--accent-cyan);">
@@ -406,6 +421,59 @@
           </p>
         </div>
 
+        <!-- 4. Acoustic Verification Engine (Research & Testing) -->
+        <div style="grid-column: 1 / -1; background: var(--bg-primary); border: 1px dashed var(--accent-cyan); border-radius: 8px; padding: 1rem; margin-top: 0.5rem;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.6rem; flex-wrap: wrap; gap: 0.5rem;">
+            <label class="form-label" style="margin: 0; font-size: 0.95rem; color: var(--accent-cyan); font-weight: 700;">
+              🔬 Acoustic Verification Engine Mode (Debugging & Isolation)
+            </label>
+            <span class="badge" style="background: rgba(2, 132, 199, 0.15); color: var(--accent-cyan); font-size: 0.72rem;">Isolation Testing Active</span>
+          </div>
+          
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; align-items: start;">
+            <div>
+              <span class="text-subtle" style="font-size: 0.75rem; font-weight: 600; display: block; margin-bottom: 0.3rem;">Active Verification Algorithm:</span>
+              <select id="verificationEngineSelect" class="form-input" style="font-size: 0.85rem; font-weight: 700; padding: 0.45rem;">
+                <option value="waterfall">⚡ 3-Layer Waterfall (Speech ➔ Room Baseline ➔ Beacon Chime) [Default]</option>
+                <option value="speech_only">🎙️ Isolated Test: Layer 1 Only (Speech Envelope, 1-3s)</option>
+                <option value="spectral_only">🏢 Isolated Test: Layer 2 Only (Room Spectral Baseline, 150-450Hz)</option>
+                <option value="beacon_only">🔔 Isolated Test: Layer 3 Only (Harmonic Beacon Chime, Sec 20.0)</option>
+              </select>
+            </div>
+
+            <div>
+              <span class="text-subtle" style="font-size: 0.75rem; font-weight: 600; display: block; margin-bottom: 0.3rem;">Pipeline Layer Controls:</span>
+              <label style="display: flex; align-items: flex-start; gap: 0.5rem; font-size: 0.82rem; cursor: pointer; color: var(--text-main); margin-bottom: 0.4rem;">
+                <input type="checkbox" id="enableSpeechEnvelopeCheckbox" checked style="margin-top: 0.2rem; cursor: pointer;">
+                <span>
+                  <strong>Layer 1: Speech Cadence (300Hz-2500Hz)</strong><br>
+                  <span class="text-subtle" style="font-size: 0.72rem;">
+                    (Immediate 3s verification via Pearson correlation).
+                  </span>
+                </span>
+              </label>
+              <label style="display: flex; align-items: flex-start; gap: 0.5rem; font-size: 0.82rem; cursor: pointer; color: var(--text-main);">
+                <input type="checkbox" id="enableRoomBaselineCheckbox" checked style="margin-top: 0.2rem; cursor: pointer;">
+                <span>
+                  <strong>Layer 2: Room Spectral Baseline (150Hz-450Hz)</strong><br>
+                  <span class="text-subtle" style="font-size: 0.72rem;">
+                    (Fallback when room is quiet; disable to test closed door resistance).
+                  </span>
+                </span>
+              </label>
+              <label style="display: flex; align-items: flex-start; gap: 0.5rem; font-size: 0.82rem; cursor: pointer; color: var(--text-main); margin-top: 0.4rem;">
+                <input type="checkbox" id="enableBeaconCheckbox" checked style="margin-top: 0.2rem; cursor: pointer;">
+                <span>
+                  <strong>Layer 3: Harmonic Beacon Chime (Second 20.0)</strong><br>
+                  <span class="text-subtle" style="font-size: 0.72rem;">
+                    (Soft harmonic chime fallback at second 20 to verify quiet students).
+                  </span>
+                </span>
+              </label>
+            </div>
+          </div>
+        </div>
+
       </div>
     </div>
 
@@ -422,7 +490,7 @@
       <!-- Live Audio Spectrum Monitor -->
       <div class="glass-card" style="display: flex; flex-direction: column; justify-content: space-between;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
-          <span class="form-label" style="margin: 0;">Live Audio Feed & 45s Rolling Buffer</span>
+          <span class="form-label" style="margin: 0;">Live Audio Feed & 25s Rolling Buffer</span>
           <span id="hostMicStatusBadge" class="badge-status badge-pending" style="font-size: 0.7rem;">🔒 Mic Off (Auto-activates during checks)</span>
         </div>
         <canvas id="hostSpectrumCanvas" class="spectrum-canvas" width="600" height="90"></canvas>

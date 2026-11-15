@@ -286,7 +286,18 @@ class SessionCoordinator {
    * Creates a new lecture session.
    * Default sample count set to 1 for lightweight, rapid attendance.
    */
-  createSession({ courseId = 'CS101', courseName, lecturerName, durationMinutes = 90, sampleCount = 1, lessonNumber = 4 }) {
+  createSession({
+    courseId = 'CS101',
+    courseName,
+    lecturerName,
+    durationMinutes = 90,
+    sampleCount = 1,
+    lessonNumber = 4,
+    enableSpeechEnvelope,
+    enableRoomBaseline,
+    enableBeacon,
+    verificationMode
+  } = {}) {
     const pin = Math.floor(1000 + Math.random() * 9000).toString(); // 4-digit PIN
     const sessionId = `SESSION-${pin}-${Date.now().toString(36)}`;
     const count = parseInt(sampleCount, 10) || 1;
@@ -319,6 +330,10 @@ class SessionCoordinator {
       zoomPasscode: 'ZOOM101',
       scheduleMode: 'manual', // 'manual' | 'auto_random'
       scheduledTimes: [],
+      verificationMode: verificationMode || 'waterfall', // 'waterfall' | 'speech_only' | 'beacon_only' | 'spectral_only'
+      enableSpeechEnvelope: enableSpeechEnvelope !== undefined ? Boolean(enableSpeechEnvelope) : true,
+      enableRoomBaseline: enableRoomBaseline !== undefined ? Boolean(enableRoomBaseline) : true,
+      enableBeacon: enableBeacon !== undefined ? Boolean(enableBeacon) : true,
       createdAt: Date.now(),
       finalized: false,
       roster: new Map(), // studentId -> StudentRecord
@@ -568,6 +583,18 @@ class SessionCoordinator {
     if (settings.scheduledTimes !== undefined) {
       session.scheduledTimes = settings.scheduledTimes;
     }
+    if (settings.verificationMode !== undefined) {
+      session.verificationMode = settings.verificationMode;
+    }
+    if (settings.enableSpeechEnvelope !== undefined) {
+      session.enableSpeechEnvelope = Boolean(settings.enableSpeechEnvelope);
+    }
+    if (settings.enableRoomBaseline !== undefined) {
+      session.enableRoomBaseline = Boolean(settings.enableRoomBaseline);
+    }
+    if (settings.enableBeacon !== undefined) {
+      session.enableBeacon = Boolean(settings.enableBeacon);
+    }
 
     return session;
   }
@@ -702,7 +729,7 @@ class SessionCoordinator {
   /**
    * Records a verification result for a student at a given checkpoint.
    */
-  recordVerification(pin, { studentId, checkpointIndex, isVerified, confidenceScore, timestamp }) {
+  recordVerification(pin, { studentId, checkpointIndex, isVerified, confidenceScore, timestamp, method }) {
     const session = this.getSessionByPin(pin);
     if (!session) return null;
 
@@ -713,8 +740,12 @@ class SessionCoordinator {
     student.checkpoints[checkpointIndex] = {
       passed: isVerified,
       confidence: confidenceScore,
-      timestamp: timestamp || Date.now()
+      timestamp: timestamp || Date.now(),
+      method: method || 'ACOUSTIC'
     };
+    if (isVerified && method) {
+      student.lastMethod = method;
+    }
 
     // Re-evaluate quorum
     let passed = 0;

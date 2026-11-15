@@ -16,7 +16,15 @@
         Interactive Live Demo Mode (10-Minute Presentation)
       </span>
     </a>
-    <div class="navbar-links">
+    <div class="navbar-links" style="display: flex; align-items: center; gap: 0.6rem;">
+      <!-- Quick Demo Student Switcher in Navbar -->
+      <div style="display: flex; align-items: center; gap: 0.35rem; background: var(--bg-secondary); padding: 0.25rem 0.5rem; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+        <span class="text-subtle" style="font-size: 0.75rem; font-weight: 600;">Switch Student:</span>
+        <button type="button" class="btn btn-primary demo-nav-chip" data-id="20102" style="font-size: 0.72rem; padding: 0.2rem 0.5rem;">Liam (20102)</button>
+        <button type="button" class="btn btn-outline demo-nav-chip" data-id="20101" style="font-size: 0.72rem; padding: 0.2rem 0.5rem;">Emily (20101)</button>
+        <button type="button" class="btn btn-outline demo-nav-chip" data-id="20103" style="font-size: 0.72rem; padding: 0.2rem 0.5rem;">Noa (20103)</button>
+      </div>
+
       <a href="/lecturer.html" class="btn btn-outline" style="font-size: 0.8rem; padding: 0.4rem 0.8rem;" target="_blank">Full Lecturer View ↗</a>
       <a href="/student.html" class="btn btn-outline" style="font-size: 0.8rem; padding: 0.4rem 0.8rem;" target="_blank">Full Mobile View ↗</a>
     </div>
@@ -41,20 +49,55 @@
         <div style="width: 50px; height: 4px; background: #44403c; border-radius: 999px;"></div>
         <span style="font-size: 0.75rem; font-weight: 700; color: #a8a29e;">📱 PWA</span>
       </div>
-      <iframe src="/student.html" style="flex: 1; border: none; width: 100%; background: var(--bg-primary);" id="studentFrame"></iframe>
+      <iframe src="/student.html?demo=1" style="flex: 1; border: none; width: 100%; background: var(--bg-primary);" id="studentFrame"></iframe>
     </div>
 
   </div>
 
   <script>
-    // Point 2: Forward session changes from Lecturer iframe to Student iframe in Demo split view
+    let latestLecturerSession = null;
+
+    // Forward session changes from Lecturer iframe to Student iframe in Demo split view
     window.addEventListener('message', (event) => {
       if (event.data && event.data.type === 'EDUFLOW_LECTURER_SESSION') {
+        latestLecturerSession = event.data;
         const studentFrame = document.getElementById('studentFrame');
         if (studentFrame && studentFrame.contentWindow) {
           studentFrame.contentWindow.postMessage(event.data, '*');
         }
       }
+    });
+
+    // When student iframe loads, push latest session immediately
+    const studentFrame = document.getElementById('studentFrame');
+    if (studentFrame) {
+      studentFrame.addEventListener('load', () => {
+        if (latestLecturerSession && studentFrame.contentWindow) {
+          setTimeout(() => {
+            studentFrame.contentWindow.postMessage(latestLecturerSession, '*');
+          }, 400);
+        }
+      });
+    }
+
+    // Top navbar student switcher
+    document.querySelectorAll('.demo-nav-chip').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-id');
+        const frame = document.getElementById('studentFrame');
+        if (frame && frame.contentWindow) {
+          frame.contentWindow.postMessage({
+            type: 'EDUFLOW_DEMO_SWITCH_STUDENT',
+            studentId: id
+          }, '*');
+        }
+        document.querySelectorAll('.demo-nav-chip').forEach(b => {
+          b.classList.remove('btn-primary');
+          b.classList.add('btn-outline');
+        });
+        btn.classList.remove('btn-outline');
+        btn.classList.add('btn-primary');
+      });
     });
   </script>
 </body>
