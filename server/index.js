@@ -989,7 +989,8 @@ app.get('/api/models', async (req, res) => {
     const list = (pager && Array.isArray(pager.page)) ? pager.page : [];
     const models = list.map(m => ({
       name: m.name,
-      displayName: m.displayName
+      displayName: m.displayName,
+      supportedGenerationMethods: m.supportedGenerationMethods
     }));
     res.json({ success: true, count: models.length, models });
   } catch (err) {

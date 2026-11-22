@@ -97,18 +97,28 @@ async function resolveAvailableModel(ai, preferredModel) {
       const available = [];
       const items = (pager && Array.isArray(pager.page)) ? pager.page : [];
       for (const m of items) {
-        const id = (m.name || '').replace(/^models\//, '');
-        if (id) available.push(id);
+        const methods = m.supportedGenerationMethods || [];
+        if (methods.length === 0 || methods.includes('generateContent')) {
+          const id = (m.name || '').replace(/^models\//, '');
+          if (id) available.push(id);
+        }
       }
 
       if (available.length > 0) {
-        console.log('[MLVideoSummarizer] Live models available for this API key:', available.join(', '));
+        console.log('[MLVideoSummarizer] Live models supporting generateContent:', available.join(', '));
         if (preferredModel && available.includes(preferredModel)) {
           return preferredModel;
         }
+
+        const m35 = available.find(id => id === 'gemini-3.5-flash-lite' || id === 'gemini-3.5-flash');
+        if (m35) return m35;
+
+        const mLatest = available.find(id => id === 'gemini-flash-latest' || id === 'gemini-flash-lite-latest');
+        if (mLatest) return mLatest;
+
         const flashModels = available.filter(id => id.includes('flash'));
         if (flashModels.length > 0) {
-          const match = flashModels.find(id => id.includes('2.5') || id.includes('2.0') || id.includes('1.5'));
+          const match = flashModels.find(id => id.includes('3.5') || id.includes('2.5') || id.includes('2.0') || id.includes('1.5'));
           return match || flashModels[0];
         }
         return available[0];
@@ -118,7 +128,7 @@ async function resolveAvailableModel(ai, preferredModel) {
     console.warn('[MLVideoSummarizer] Note: Model discovery list check returned:', listErr.message);
   }
 
-  return preferredModel || 'gemini-2.5-flash-lite';
+  return preferredModel || 'gemini-3.5-flash-lite';
 }
 
 /**
@@ -137,7 +147,7 @@ async function generateLectureSummary(filePath, mimeType, questionsArray, sessio
   }
 
   const ai = options.client || getGenAIClient(options.apiKey);
-  const targetModel = options.model || process.env.GEMINI_MODEL || 'gemini-2.5-flash-lite';
+  const targetModel = options.model || process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
   const effectiveStartTime = Number(sessionStartTime) || Date.now();
 
   // Step A: Process questionsArray to inject relativeTime (MM:SS)
@@ -207,13 +217,15 @@ async function generateLectureSummary(filePath, mimeType, questionsArray, sessio
     const candidateModels = [
       chosenModel,
       targetModel,
-      'gemini-2.5-flash-lite',
+      'gemini-3.5-flash-lite',
+      'gemini-3.5-flash',
+      'gemini-flash-latest',
+      'gemini-flash-lite-latest',
       'gemini-2.5-flash',
-      'gemini-2.0-flash',
-      'gemini-2.0-flash-lite',
-      'gemini-1.5-flash',
-      'gemini-1.5-flash-latest',
-      'gemini-1.5-pro'
+      'gemini-2.5-flash-lite',
+      'gemini-3.6-flash',
+      'gemini-3.7-flash',
+      'gemini-3.8-flash'
     ].filter(Boolean).filter((m, i, arr) => arr.indexOf(m) === i);
 
     let response = null;

@@ -121,7 +121,7 @@ test('MLVideoSummarizer - generateLectureSummary uploads, queries gemini-1.5-fla
     { client: mockClient }
   );
 
-  assert.strictEqual(capturedModel, 'gemini-2.5-flash-lite');
+  assert.strictEqual(capturedModel, 'gemini-3.5-flash-lite');
   assert.ok(capturedSystemInstruction.includes('You are an academic assistant'));
   assert.strictEqual(uploadedFileName, 'files/mock_lecture_video_123');
   assert.strictEqual(deletedFileName, 'files/mock_lecture_video_123'); // Verified cleanup
