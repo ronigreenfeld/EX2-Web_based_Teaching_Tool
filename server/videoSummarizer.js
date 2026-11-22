@@ -19,6 +19,9 @@ try {
   // Silent fallback in production cloud environments
 }
 
+// Ensure default API version for Gemini Multimodal is v1beta
+process.env.GOOGLE_GENAI_API_VERSION = process.env.GOOGLE_GENAI_API_VERSION || 'v1beta';
+
 /**
  * Calculates a relative video timestamp string (MM:SS) from absolute timestamps.
  * Clamps negative offsets to 00:00.
@@ -73,7 +76,11 @@ function getGenAIClient(customApiKey = null) {
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY or GOOGLE_API_KEY environment variable is required for MLVideoSummarizer');
   }
-  return new GoogleGenAI({ apiKey });
+  return new GoogleGenAI({
+    apiKey,
+    apiVersion: 'v1beta',
+    httpOptions: { apiVersion: 'v1beta' }
+  });
 }
 
 /**
