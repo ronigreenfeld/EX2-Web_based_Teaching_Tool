@@ -99,7 +99,7 @@ async function generateLectureSummary(filePath, mimeType, questionsArray, sessio
   }
 
   const ai = options.client || getGenAIClient(options.apiKey);
-  const targetModel = options.model || 'gemini-1.5-flash';
+  const targetModel = options.model || process.env.GEMINI_MODEL || 'gemini-2.5-flash-lite';
   const effectiveStartTime = Number(sessionStartTime) || Date.now();
 
   // Step A: Process questionsArray to inject relativeTime (MM:SS)
@@ -114,13 +114,20 @@ async function generateLectureSummary(filePath, mimeType, questionsArray, sessio
       file: filePath,
       mimeType: resolvedMime,
       config: {
-        mimeType: resolvedMime
+        mimeType: resolvedMime,
+        displayName: 'lecture_recording'
       }
     };
 
-    uploadedFile = typeof ai.files.upload === 'function'
-      ? await ai.files.upload(uploadConfig)
-      : await ai.files.uploadFile(filePath, { mimeType: resolvedMime });
+    if (ai.files && typeof ai.files.upload === 'function') {
+      uploadedFile = await ai.files.upload(uploadConfig);
+    } else if (ai.files && ai.files.apiClient && typeof ai.files.apiClient.uploadFile === 'function') {
+      uploadedFile = await ai.files.apiClient.uploadFile(filePath, { mimeType: resolvedMime });
+    } else if (typeof ai.files.uploadFile === 'function') {
+      uploadedFile = await ai.files.uploadFile(filePath, { mimeType: resolvedMime });
+    } else {
+      throw new Error('Gemini File API upload method is not available on client');
+    }
 
     // For video/audio uploads, poll until processing completes if in PROCESSING state
     let activeFile = uploadedFile;
@@ -139,7 +146,7 @@ async function generateLectureSummary(filePath, mimeType, questionsArray, sessio
       throw new Error(`Gemini File API processing failed for file: ${uploadedFile.name}`);
     }
 
-    // Step C: Call gemini-1.5-flash with the uploaded file and strict System Prompt
+    // Step C: Call Gemini model with the uploaded file and strict System Prompt
     const systemInstruction = "You are an academic assistant. Analyze the lecture video AND the provided JSON of student questions. Output STRICT JSON with 'chapters', 'executiveSummary', and 'unansweredQuestions'. Use the relative timestamps in the JSON to understand the context of when the question was asked during the video.";
 
     const promptText = `Student Questions Log (with relative video timestamps):\n${JSON.stringify(processedQuestions, null, 2)}\n\nAnalyze the lecture recording alongside the questions. Output strict JSON with:
@@ -154,17 +161,45 @@ async function generateLectureSummary(filePath, mimeType, questionsArray, sessio
       }
     };
 
-    const response = await ai.models.generateContent({
-      model: targetModel,
-      contents: [
-        filePart,
-        promptText
-      ],
-      config: {
-        systemInstruction,
-        responseMimeType: 'application/json'
+    const candidateModels = [
+      targetModel,
+      'gemini-2.5-flash-lite',
+      'gemini-2.5-flash',
+      'gemini-2.0-flash-lite',
+      'gemini-1.5-flash'
+    ].filter((m, i, arr) => arr.indexOf(m) === i);
+
+    let response = null;
+    let lastError = null;
+
+    for (const modelToTry of candidateModels) {
+      try {
+        response = await ai.models.generateContent({
+          model: modelToTry,
+          contents: [
+            filePart,
+            promptText
+          ],
+          config: {
+            systemInstruction,
+            responseMimeType: 'application/json'
+          }
+        });
+        if (response) break;
+      } catch (genErr) {
+        lastError = genErr;
+        const msg = String(genErr.message || '');
+        if (msg.includes('not found') || msg.includes('404') || msg.includes('NOT_FOUND')) {
+          console.warn(`[MLVideoSummarizer] Model ${modelToTry} not found, falling back to next candidate...`);
+          continue;
+        }
+        throw genErr;
       }
-    });
+    }
+
+    if (!response && lastError) {
+      throw lastError;
+    }
 
     const responseText = response && response.text ? response.text : '{}';
     let parsedResult;
