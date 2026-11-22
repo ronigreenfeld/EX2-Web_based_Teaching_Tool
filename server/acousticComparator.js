@@ -233,14 +233,15 @@ class AcousticComparator {
 
   /**
    * Computes Lagged Pearson Cross-Correlation between student and host speech envelopes.
-   * Searches across lags [-maxLag, +maxLag] (default 3 frames = +/- 150ms).
+   * Searches across lags [-maxLag, +maxLag] (default 8 frames = +/- 400ms).
+   * Robust against iOS CoreAudio startup buffer delays (~150-250ms) and network clock skew.
    *
    * @param {number[]} studentEnv - Student 60-frame envelope (300Hz-2500Hz)
    * @param {number[]} hostEnv - Host 60-frame envelope
-   * @param {number} maxLag - Maximum lag frames to test (default 3)
+   * @param {number} maxLag - Maximum lag frames to test (default 8 frames = 400ms)
    * @returns {number} Maximum correlation clamped to [0.0, 1.0]
    */
-  correlateSpeechEnvelopes(studentEnv, hostEnv, maxLag = 3) {
+  correlateSpeechEnvelopes(studentEnv, hostEnv, maxLag = 8) {
     if (!studentEnv || !hostEnv || studentEnv.length < 10 || hostEnv.length < 10) {
       return 0.0;
     }
@@ -378,7 +379,7 @@ class AcousticComparator {
   evaluateWaterfall(stage1Payload, stage2Payload, hostBufferSlice) {
     // Stage 1: Speech Envelope Correlation
     if (stage1Payload && stage1Payload.speechEnvelope && hostBufferSlice && hostBufferSlice.speechEnvelope) {
-      const r = this.correlateSpeechEnvelopes(stage1Payload.speechEnvelope, hostBufferSlice.speechEnvelope, 3);
+      const r = this.correlateSpeechEnvelopes(stage1Payload.speechEnvelope, hostBufferSlice.speechEnvelope, 8);
       if (r >= 0.60) {
         return {
           isVerified: true,

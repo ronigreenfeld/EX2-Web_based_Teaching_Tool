@@ -1,8 +1,22 @@
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const multer = require('multer');
+
+// Auto-load local .env file in Node 20+ environments if present
+try {
+  const envPath = path.resolve(__dirname, '../.env');
+  if (typeof process.loadEnvFile === 'function' && fs.existsSync(envPath)) {
+    process.loadEnvFile(envPath);
+  }
+} catch (e) {
+  // Silent fallback in production cloud environments
+}
+
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const cors = require('cors');
-const path = require('path');
 
 const SessionCoordinator = require('./sessionCoordinator');
 const RollingBufferManager = require('./rollingBuffer');
@@ -10,6 +24,7 @@ const AcousticComparator = require('./acousticComparator');
 const QAManager = require('./qaManager');
 const PollEngine = require('./pollEngine');
 const paceMeter = require('./paceMeter');
+const { generateLectureSummary } = require('./videoSummarizer');
 
 const app = express();
 const server = http.createServer(app);
@@ -22,6 +37,20 @@ const PORT = process.env.PORT || 3000;
 app.use(cors());
 app.use(express.json());
 app.use(express.static(path.join(__dirname, '../public')));
+
+// Upload configuration for lecture video summarization
+const uploadDir = path.join(os.tmpdir(), 'eduflow_uploads');
+if (!fs.existsSync(uploadDir)) {
+  try {
+    fs.mkdirSync(uploadDir, { recursive: true });
+  } catch (e) {
+    // Silent fallback
+  }
+}
+const upload = multer({
+  dest: uploadDir,
+  limits: { fileSize: 150 * 1024 * 1024 } // 150MB limit
+});
 
 // Subsystems
 const coordinator = new SessionCoordinator();
@@ -543,7 +572,7 @@ app.post('/api/attendance/verify', (req, res) => {
     Array.isArray(speechEnvelope) && speechEnvelope.length >= 10 &&
     Array.isArray(hostSlice.speechEnvelope) && hostSlice.speechEnvelope.length >= 10) {
     hasValidEnvelopes = true;
-    speechR = comparator.correlateSpeechEnvelopes(speechEnvelope, hostSlice.speechEnvelope, 3);
+    speechR = comparator.correlateSpeechEnvelopes(speechEnvelope, hostSlice.speechEnvelope, 8);
 
     if (speechR >= 0.60) {
       // Stage 1 Success! Immediate Green & Mic release
@@ -571,7 +600,8 @@ app.post('/api/attendance/verify', (req, res) => {
           verificationMode,
           pearsonR: parseFloat(speechR.toFixed(4)),
           threshold: 0.60,
-          latencyToleranceFrames: 3
+          latencyToleranceFrames: 8,
+          latencyToleranceMs: 400
         },
         student: updatedStudent
       });
@@ -593,7 +623,9 @@ app.post('/api/attendance/verify', (req, res) => {
       debugDetails: {
         verificationMode,
         pearsonR: parseFloat(Math.max(0, speechR).toFixed(4)),
-        threshold: 0.60
+        threshold: 0.60,
+        latencyToleranceFrames: 8,
+        latencyToleranceMs: 400
       }
     };
     coordinator.recordVerification(pin, {
@@ -705,7 +737,8 @@ app.post('/api/attendance/verify', (req, res) => {
   }
 
   // Default Fallback: Failed / Inconclusive
-  const finalFailScore = comparison.confidenceScore || 20;
+  // If Layer 2 (Room Baseline) is enabled, use its score; if disabled, use speech correlation score or baseline 20%
+  const finalFailScore = speechR >= 0 ? Math.round(speechR * 100) : (enableRoomBaseline ? (comparison.confidenceScore || 20) : 20);
   coordinator.recordVerification(pin, {
     studentId,
     checkpointIndex,
@@ -722,12 +755,13 @@ app.post('/api/attendance/verify', (req, res) => {
     status: 'ACOUSTIC_MISMATCH',
     method: 'NONE',
     confidenceScore: finalFailScore,
-    reason: enableRoomBaseline ? comparison.reason : 'Acoustic cadence mismatch (Speech rhythm below threshold and room baseline disabled to prevent closed door leakage)',
+    reason: enableRoomBaseline ? comparison.reason : `Acoustic cadence mismatch (Speech rhythm correlation ${speechR >= 0 ? (speechR * 100).toFixed(1) + '%' : 'N/A'} below threshold, room baseline disabled)`,
     debugDetails: {
       verificationMode,
       enableRoomBaseline,
       pearsonR: speechR >= 0 ? parseFloat(speechR.toFixed(4)) : null,
-      cosineSimilarity: comparison.cosineSimilarity
+      cosineSimilarity: comparison.cosineSimilarity,
+      confidenceScore: finalFailScore
     }
   });
 });
@@ -880,6 +914,56 @@ app.post('/api/session/:pin/pace', (req, res) => {
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
+});
+
+// 22. Post-Session ML Video Summarizer REST Endpoints
+app.post('/api/session/:pin/summarize-lecture', upload.single('mediaFile'), async (req, res) => {
+  const pin = req.params.pin;
+  const session = coordinator.getSessionByPin(pin);
+  if (!session) {
+    if (req.file && req.file.path && fs.existsSync(req.file.path)) {
+      try { fs.unlinkSync(req.file.path); } catch (e) {}
+    }
+    return res.status(404).json({ error: 'Session not found' });
+  }
+
+  if (!req.file) {
+    return res.status(400).json({ error: 'No media file provided' });
+  }
+
+  const filePath = req.file.path;
+  const mimeType = req.file.mimetype || 'video/mp4';
+
+  try {
+    const questions = qaManager.getQuestions(pin, { includeDismissed: true });
+    const sessionStartTime = session.sessionStartTime || (Date.now() - 3600000);
+
+    const summary = await generateLectureSummary(filePath, mimeType, questions, sessionStartTime);
+    session.lectureSummary = summary;
+    io.to(`session_${pin}`).emit('lecture_summary_ready', summary);
+
+    res.json({ success: true, summary });
+  } catch (err) {
+    console.error(`[MLVideoSummarizer] Error summarizing lecture for pin ${pin}:`, err);
+    res.status(500).json({ error: err.message || 'Failed to generate lecture summary' });
+  } finally {
+    if (fs.existsSync(filePath)) {
+      try {
+        fs.unlinkSync(filePath);
+      } catch (cleanupErr) {
+        console.warn('[MLVideoSummarizer] Failed to delete local temp file:', cleanupErr.message);
+      }
+    }
+  }
+});
+
+app.get('/api/session/:pin/lecture-summary', (req, res) => {
+  const pin = req.params.pin;
+  const session = coordinator.getSessionByPin(pin);
+  if (!session) {
+    return res.status(404).json({ error: 'Session not found' });
+  }
+  res.json({ summary: session.lectureSummary || null });
 });
 
 // WebSocket Real-time Gateway

@@ -335,6 +335,7 @@ class SessionCoordinator {
       enableRoomBaseline: enableRoomBaseline !== undefined ? Boolean(enableRoomBaseline) : true,
       enableBeacon: enableBeacon !== undefined ? Boolean(enableBeacon) : true,
       createdAt: Date.now(),
+      sessionStartTime: Date.now(),
       finalized: false,
       roster: new Map(), // studentId -> StudentRecord
       deviceTokens: new Map() // studentId -> { token, deviceFingerprint, migrationCount }

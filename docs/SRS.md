@@ -33,8 +33,24 @@ EduFlow is an integrated, privacy-first web-based classroom teaching suite opera
 | **FR-12** | **In-Situ Micro-Polls & Pop Quizzes** | Lecturer launches single/multi-choice polls with 30s countdown; student PWAs receive instant response modals, and the lecturer screen streams live animated distribution charts (Chart.js / SVG). |
 | **FR-13** | **Interactive Dynamic Word Cloud** | Lecturer broadcasts an open prompt, aggregating free-form student keyword submissions into a real-time animated word cloud on the presentation display. |
 | **FR-14** | **Silent Comprehension & Pace Meter** | Students submit 1-tap pace sentiment (Too Fast / Confused / Good Pace); system aggregates a 5-minute rolling decay index displayed *strictly* on the lecturer dashboard. |
-| **FR-15** | **Future: ML Video Summarizer (Stub)** | *(Architecture Stub)* Background pipeline for automated lecture audio/video transcription, chaptering, and key-concept extraction. |
+| **FR-15** | **ML Video & Q&A Summarizer** | Lecturer uploads a 3–5 min lecture recording (MP4/MP3) via dashboard; system synchronizes question timestamps relative to `sessionStartTime` and calls Google Gemini API (`@google/genai` with `gemini-1.5-flash`) to generate structured chapters, executive summary, and unanswered question insights. |
 | **FR-16** | **Future: LLM Homework Review (Stub)** | *(Architecture Stub)* Automated rubric-based assignment evaluation, code analysis, and cohort benchmark generator. |
+
+### ML Video & Q&A Summarizer Output Schema (FR-15):
+```json
+{
+  "chapters": [
+    { "timestamp": "00:00", "title": "Topic Name" }
+  ],
+  "executiveSummary": "Brief TL;DR of the lecture",
+  "unansweredQuestions": [
+    {
+      "questionId": "q_1",
+      "insight": "Student asked X at 03:15, but the lecturer moved on to Y without answering."
+    }
+  ]
+}
+```
 
 ---
 

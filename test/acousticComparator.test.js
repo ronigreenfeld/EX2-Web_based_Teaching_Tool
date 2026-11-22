@@ -208,6 +208,22 @@ test('AcousticComparator (Waterfall) - Acoustic & Network Lag Tolerance: 2 frame
   assert.ok(r >= 0.80, `Correlation with 2-frame lag was ${r}, expected >= 0.80`);
 });
 
+test('AcousticComparator (Waterfall) - Mobile & iOS Latency Tolerance: 5 frames shift (250ms) passes with maxLag=8', () => {
+  const comparator = new AcousticComparator();
+
+  const hostEnvelope = [];
+  for (let i = 0; i < 60; i++) {
+    const val = (i % 8 < 5) ? 0.75 + Math.sin(i) * 0.2 : 0.05;
+    hostEnvelope.push(val);
+  }
+
+  // Student envelope delayed by 5 frames (250ms lag typical on iOS)
+  const studentEnvelope = [0.05, 0.05, 0.05, 0.05, 0.05, ...hostEnvelope.slice(0, 55)];
+
+  const r = comparator.correlateSpeechEnvelopes(studentEnvelope, hostEnvelope, 8);
+  assert.ok(r >= 0.80, `Correlation with 5-frame lag was ${r}, expected >= 0.80`);
+});
+
 test('AcousticComparator (Waterfall) - Uncorrelated Noise Rejection: Random hallway noise fails r < 0.30', () => {
   const comparator = new AcousticComparator();
 

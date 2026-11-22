@@ -1,0 +1,189 @@
+/**
+ * MLVideoSummarizer
+ * Post-session multimodal video and audio lecture summarizer using Google Gemini API (@google/genai).
+ * Synchronizes student questions to relative video timestamps and extracts structured chapters,
+ * executive summaries, and pedagogical insights on unanswered questions.
+ */
+
+const fs = require('fs');
+const path = require('path');
+const { GoogleGenAI } = require('@google/genai');
+
+// Auto-load local .env file in Node 20+ environments if present
+try {
+  const envPath = path.resolve(__dirname, '../.env');
+  if (typeof process.loadEnvFile === 'function' && fs.existsSync(envPath)) {
+    process.loadEnvFile(envPath);
+  }
+} catch (e) {
+  // Silent fallback in production cloud environments
+}
+
+/**
+ * Calculates a relative video timestamp string (MM:SS) from absolute timestamps.
+ * Clamps negative offsets to 00:00.
+ *
+ * @param {number|string} timestamp - Question creation UNIX timestamp (ms)
+ * @param {number|string} sessionStartTime - Session start UNIX timestamp (ms)
+ * @returns {string} Formatted relative timestamp "MM:SS"
+ */
+function formatRelativeTime(timestamp, sessionStartTime) {
+  const qTime = typeof timestamp === 'number' ? timestamp : Number(timestamp) || 0;
+  const sTime = typeof sessionStartTime === 'number' ? sessionStartTime : Number(sessionStartTime) || 0;
+  const diffMs = Math.max(0, qTime - sTime);
+
+  const totalSeconds = Math.floor(diffMs / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
+
+/**
+ * Prepares and formats question objects with injected relative timestamps.
+ *
+ * @param {Array<Object>} questionsArray - Raw question items from QAManager
+ * @param {number} sessionStartTime - Session start UNIX timestamp (ms)
+ * @returns {Array<Object>} Processed question list with relativeTime field
+ */
+function prepareQuestionsForPrompt(questionsArray, sessionStartTime) {
+  if (!Array.isArray(questionsArray)) return [];
+
+  return questionsArray.map(q => {
+    const qTimestamp = q.timestamp || q.createdAt || sessionStartTime;
+    return {
+      questionId: String(q.id || q.questionId || 'unknown'),
+      text: String(q.text || '').trim(),
+      relativeTime: formatRelativeTime(qTimestamp, sessionStartTime),
+      authorName: q.authorName || (q.isAnonymous ? 'Anonymous' : 'Student'),
+      upvotes: typeof q.upvotes === 'number' ? q.upvotes : 0,
+      isAnswered: Boolean(q.isAnswered)
+    };
+  });
+}
+
+/**
+ * Creates and initializes an authenticated GoogleGenAI client instance.
+ *
+ * @param {string|null} customApiKey - Optional override API key
+ * @returns {GoogleGenAI}
+ */
+function getGenAIClient(customApiKey = null) {
+  const apiKey = customApiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY or GOOGLE_API_KEY environment variable is required for MLVideoSummarizer');
+  }
+  return new GoogleGenAI({ apiKey });
+}
+
+/**
+ * Generates an academic lecture summary cross-referencing media content with session Q&A.
+ *
+ * @param {string} filePath - Absolute path to local MP4/MP3 recording file
+ * @param {string} mimeType - MIME type of the media file (e.g. 'video/mp4', 'audio/mp3')
+ * @param {Array<Object>} questionsArray - List of questions posted during session
+ * @param {number} sessionStartTime - Session start UNIX timestamp (ms)
+ * @param {Object} [options] - Optional settings (e.g. customApiKey, model)
+ * @returns {Promise<Object>} Output adhering to { chapters, executiveSummary, unansweredQuestions }
+ */
+async function generateLectureSummary(filePath, mimeType, questionsArray, sessionStartTime, options = {}) {
+  if (!filePath) {
+    throw new Error('A valid media filePath is required for video summarization');
+  }
+
+  const ai = options.client || getGenAIClient(options.apiKey);
+  const targetModel = options.model || 'gemini-1.5-flash';
+  const effectiveStartTime = Number(sessionStartTime) || Date.now();
+
+  // Step A: Process questionsArray to inject relativeTime (MM:SS)
+  const processedQuestions = prepareQuestionsForPrompt(questionsArray, effectiveStartTime);
+
+  let uploadedFile = null;
+
+  try {
+    // Step B: Upload the media file using the Gemini File API
+    const uploadConfig = {
+      file: filePath,
+      mimeType: mimeType || 'video/mp4'
+    };
+
+    uploadedFile = typeof ai.files.upload === 'function'
+      ? await ai.files.upload(uploadConfig)
+      : await ai.files.uploadFile(filePath, { mimeType: uploadConfig.mimeType });
+
+    // For video/audio uploads, poll until processing completes if in PROCESSING state
+    let activeFile = uploadedFile;
+    let pollAttempts = 0;
+    while (activeFile && activeFile.state === 'PROCESSING' && pollAttempts < 30) {
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      if (typeof ai.files.get === 'function') {
+        activeFile = await ai.files.get({ name: uploadedFile.name });
+      } else {
+        break;
+      }
+      pollAttempts++;
+    }
+
+    if (activeFile && activeFile.state === 'FAILED') {
+      throw new Error(`Gemini File API processing failed for file: ${uploadedFile.name}`);
+    }
+
+    // Step C: Call gemini-1.5-flash with the uploaded file and strict System Prompt
+    const systemInstruction = "You are an academic assistant. Analyze the lecture video AND the provided JSON of student questions. Output STRICT JSON with 'chapters', 'executiveSummary', and 'unansweredQuestions'. Use the relative timestamps in the JSON to understand the context of when the question was asked during the video.";
+
+    const promptText = `Student Questions Log (with relative video timestamps):\n${JSON.stringify(processedQuestions, null, 2)}\n\nAnalyze the lecture recording alongside the questions. Output strict JSON with:
+1. "chapters": Array of objects with "timestamp" (MM:SS) and "title".
+2. "executiveSummary": Concise TL;DR summary of the lecture contents.
+3. "unansweredQuestions": Array of objects with "questionId" and "insight" describing what the student asked, at what timestamp, and whether/how the lecturer addressed or skipped it.`;
+
+    const response = await ai.models.generateContent({
+      model: targetModel,
+      contents: [
+        activeFile,
+        promptText
+      ],
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json'
+      }
+    });
+
+    const responseText = response && response.text ? response.text : '{}';
+    let parsedResult;
+
+    try {
+      parsedResult = JSON.parse(responseText);
+    } catch (parseErr) {
+      // Clean possible markdown code fence wrappers
+      const cleanJson = responseText.replace(/```(?:json)?/g, '').replace(/```/g, '').trim();
+      parsedResult = JSON.parse(cleanJson);
+    }
+
+    return {
+      chapters: Array.isArray(parsedResult.chapters) ? parsedResult.chapters : [],
+      executiveSummary: String(parsedResult.executiveSummary || ''),
+      unansweredQuestions: Array.isArray(parsedResult.unansweredQuestions) ? parsedResult.unansweredQuestions : []
+    };
+  } finally {
+    // Step D: Clean up/delete the file from the Gemini File API after generation
+    if (uploadedFile && uploadedFile.name) {
+      try {
+        if (typeof ai.files.delete === 'function') {
+          await ai.files.delete({ name: uploadedFile.name });
+        } else if (typeof ai.files.deleteFile === 'function') {
+          await ai.files.deleteFile(uploadedFile.name);
+        }
+      } catch (cleanupErr) {
+        console.warn(`[MLVideoSummarizer] Warning: Failed to delete remote Gemini file ${uploadedFile.name}:`, cleanupErr.message);
+      }
+    }
+  }
+}
+
+module.exports = {
+  formatRelativeTime,
+  prepareQuestionsForPrompt,
+  getGenAIClient,
+  generateLectureSummary
+};
+

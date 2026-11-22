@@ -37,10 +37,12 @@ flowchart TD
             PQ["PollAndQuizEngine<br/>(Live Polls, Word Clouds, Real-Time Charting)"]
             PM["PaceMeterController<br/>(Anonymous 5-Min Decaying Sentiment Gauge)"]
         end
+        subgraph ModPostSession ["Post-Session Analytics & Summarization"]
+            VS["MLVideoSummarizer<br/>(Gemini 1.5 Flash Video & Q&A Synthesis)"]
+        end
     end
 
     subgraph FutureStubs ["Future Platform Extensions (Stubs)"]
-        MLStub["MLVideoSummarizer<br/>(Lecture Video Chaptering & Transcripts)"]
         LLMStub["LLMReviewEngine<br/>(Rubric-Based Code & Essay Evaluation)"]
     end
 
@@ -50,6 +52,7 @@ flowchart TD
     SEC --- CoreEngine
     SC --> ModAttendance
     SC --> ModEngagement
+    SC --> ModPostSession
     SC -.-> FutureStubs
 ```
 
@@ -71,7 +74,7 @@ flowchart TD
 | **Server** | `DeviceBindingService` | Security controller: enforces 1 active JWT device token per student ID; penalizes multi-device proxy attempts. |
 | **Server** | `PushDispatcher` | RFC 8292 VAPID service: broadcasts high-priority push events to registered Service Workers. |
 | **Server** | `SpreadsheetExporter` | Data compiler: compiles combined attendance, quiz performance, and participation metrics into `.csv` and `.xlsx` workbooks. |
-| **Future** | `MLVideoSummarizer` | *(Architecture Stub)* Automated lecture recording ingest, speech-to-text chaptering, and key-concept extraction pipeline. |
+| **Server** | `MLVideoSummarizer` | Post-session multimodal video/audio lecture summarizer using Google Gemini API (`@google/genai` with `gemini-1.5-flash`); maps question timestamps relative to `sessionStartTime` to generate structured chapters, executive summary, and unanswered question insights. |
 | **Future** | `LLMReviewEngine` | *(Architecture Stub)* Automated rubric-based assignment evaluation, code analysis, and cohort benchmark generator. |
 
 ---
@@ -83,10 +86,15 @@ classDiagram
     class SessionCoordinator {
         -string sessionId
         -string sessionPin
+        -long sessionStartTime
         -Map~string, StudentSession~ activeRoster
         +createSession(courseId: string, duration: int) string
         +broadcastEvent(eventType: string, payload: Object) void
         +handleClientDisconnect(studentId: string) void
+    }
+
+    class MLVideoSummarizer {
+        +generateLectureSummary(filePath: string, mimeType: string, questionsArray: List~QuestionItem~, sessionStartTime: long) SummarizerOutput
     }
 
     class QABackchannelManager {
@@ -302,5 +310,22 @@ sequenceDiagram
   "recommendedAction": "MAINTAIN_PACE"
 }
 ```
+
+### ML Video & Q&A Summarizer Output Schema:
+```json
+{
+  "chapters": [
+    { "timestamp": "00:00", "title": "Topic Name" }
+  ],
+  "executiveSummary": "Brief TL;DR of the lecture",
+  "unansweredQuestions": [
+    {
+      "questionId": "q_1",
+      "insight": "Student asked X at 03:15, but the lecturer moved on to Y without answering."
+    }
+  ]
+}
+```
+
 
 

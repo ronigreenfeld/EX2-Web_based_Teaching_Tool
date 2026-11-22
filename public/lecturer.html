@@ -652,6 +652,90 @@
       </div>
     </div>
 
+    <!-- Post-Session ML Video & Q&A Lecture Summarizer (Gemini 1.5 Flash - FR-15) -->
+    <div class="glass-card" style="margin-top: 2rem; border-color: rgba(147, 51, 234, 0.4);">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.8rem; border-bottom: 1px solid var(--border-color); padding-bottom: 0.6rem;">
+        <div style="display: flex; align-items: center; gap: 0.6rem;">
+          <span style="font-size: 1.5rem;">🎬</span>
+          <div>
+            <h2 style="font-size: 1.25rem; margin: 0; color: #a855f7;">
+              AI Lecture Video & Q&A Summarizer
+            </h2>
+            <span class="text-subtle" style="font-size: 0.78rem;">
+              Powered by Google Gemini 1.5 Flash • Multimodal video comprehension & timeline-synchronized Q&A cross-referencing
+            </span>
+          </div>
+        </div>
+        <div>
+          <span class="badge-status" style="background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.3); font-size: 0.75rem; font-weight: 600;">
+            Gemini Multimodal AI
+          </span>
+        </div>
+      </div>
+
+      <!-- Upload Section -->
+      <div style="display: flex; flex-direction: column; gap: 1rem; margin-bottom: 1.2rem;">
+        <p class="text-muted" style="font-size: 0.88rem; margin: 0;">
+          Upload a 3–5 minute lecture recording (MP4 video or MP3/WAV audio). The AI analyzes video content and cross-references student questions by relative timestamp to generate structured chapters, an executive summary, and pedagogical insights on unanswered questions.
+        </p>
+
+        <div style="display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;">
+          <input type="file" id="lectureVideoInput" accept="video/mp4,video/webm,video/quicktime,audio/mp3,audio/mpeg,audio/wav" class="form-input" style="max-width: 380px; padding: 0.45rem 0.75rem; font-size: 0.85rem;">
+          
+          <button id="summarizeLectureBtn" class="btn btn-primary" style="background: linear-gradient(135deg, #9333ea, #6366f1); border: none; font-weight: 600; padding: 0.55rem 1.25rem; font-size: 0.85rem; display: flex; align-items: center; gap: 0.5rem; cursor: pointer;">
+            <span>✨ Summarize Lecture Recording</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Loading / Progress State -->
+      <div id="summarizerLoadingState" style="display: none; padding: 1.5rem; background: var(--bg-secondary); border-radius: var(--radius-md); text-align: center; border: 1px dashed rgba(168, 85, 247, 0.4); margin-bottom: 1.2rem;">
+        <div style="font-size: 1.8rem; margin-bottom: 0.5rem;">⏳</div>
+        <div style="font-weight: 600; color: #c084fc; font-size: 0.95rem; margin-bottom: 0.25rem;">
+          Analyzing Lecture Recording & Timeline-Synchronized Q&A...
+        </div>
+        <p class="text-subtle" style="font-size: 0.8rem; margin: 0;">
+          Uploading media to Gemini File API and processing multimodal audio/video. This may take 15–45 seconds.
+        </p>
+      </div>
+
+      <!-- Error State -->
+      <div id="summarizerErrorBox" style="display: none; padding: 0.75rem 1rem; background: rgba(239, 68, 68, 0.1); border: 1px solid var(--accent-red); border-radius: var(--radius-sm); color: #fca5a5; font-size: 0.85rem; margin-bottom: 1.2rem;">
+      </div>
+
+      <!-- Results Container -->
+      <div id="summarizerResultsContainer" style="display: none; flex-direction: column; gap: 1.25rem;">
+        <!-- Executive Summary Block -->
+        <div style="background: var(--bg-secondary); padding: 1.1rem; border-radius: var(--radius-md); border-left: 4px solid #a855f7;">
+          <h4 style="margin: 0 0 0.5rem 0; font-size: 0.95rem; color: #c084fc; display: flex; align-items: center; gap: 0.4rem;">
+            <span>📌</span> Executive Summary (TL;DR)
+          </h4>
+          <p id="summarizerExecSummary" style="margin: 0; font-size: 0.88rem; line-height: 1.5; color: var(--text-main);">
+          </p>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem;">
+          <!-- Chapters Block -->
+          <div style="background: var(--bg-secondary); padding: 1.1rem; border-radius: var(--radius-md); border: 1px solid var(--border-color);">
+            <h4 style="margin: 0 0 0.75rem 0; font-size: 0.95rem; color: var(--accent-cyan); display: flex; align-items: center; gap: 0.4rem;">
+              <span>📑</span> Lecture Chapters
+            </h4>
+            <div id="summarizerChaptersList" style="display: flex; flex-direction: column; gap: 0.5rem; max-height: 260px; overflow-y: auto;">
+            </div>
+          </div>
+
+          <!-- Unanswered Questions & Insights Block -->
+          <div style="background: var(--bg-secondary); padding: 1.1rem; border-radius: var(--radius-md); border: 1px solid var(--border-color);">
+            <h4 style="margin: 0 0 0.75rem 0; font-size: 0.95rem; color: var(--accent-yellow); display: flex; align-items: center; gap: 0.4rem;">
+              <span>💡</span> Pedagogical Insights & Unanswered Questions
+            </h4>
+            <div id="summarizerInsightsList" style="display: flex; flex-direction: column; gap: 0.6rem; max-height: 260px; overflow-y: auto;">
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
   </main>
 
   <script src="js/dsp.js"></script>

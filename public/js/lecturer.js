@@ -87,10 +87,15 @@ function initSocket() {
   socket.on('pace_updated', (paceData) => {
     renderLecturerPaceGauge(paceData);
   });
+
+  socket.on('lecture_summary_ready', (summary) => {
+    renderLectureSummary(summary);
+  });
 }
 
 function setupEventListeners() {
   setupPollListeners();
+  setupLectureSummarizer();
 
   // 1. Checkpoint Trigger Button
   const triggerBtn = document.getElementById('triggerCheckpointBtn');
@@ -695,6 +700,16 @@ async function refreshSessionData() {
     fetch(`/api/session/${currentPin}/pace`)
       .then(r => r.json())
       .then(d => { if (d && d.pace) renderLecturerPaceGauge(d.pace); })
+      .catch(() => {});
+
+    // Fetch existing lecture summary if available
+    fetch(`/api/session/${currentPin}/lecture-summary`)
+      .then(r => r.json())
+      .then(d => {
+        if (d && d.summary) {
+          renderLectureSummary(d.summary);
+        }
+      })
       .catch(() => {});
   } catch (err) {
     console.error('Data refresh error:', err);
@@ -2314,4 +2329,118 @@ function renderLecturerPaceGauge(paceData) {
         break;
     }
   }
+}
+
+/**
+ * Module 4: ML Lecture Video & Q&A Summarizer (FR-15 - Gemini 1.5 Flash)
+ */
+function setupLectureSummarizer() {
+  const fileInput = document.getElementById('lectureVideoInput');
+  const summarizeBtn = document.getElementById('summarizeLectureBtn');
+  const loadingState = document.getElementById('summarizerLoadingState');
+  const errorBox = document.getElementById('summarizerErrorBox');
+  const resultsContainer = document.getElementById('summarizerResultsContainer');
+
+  if (!summarizeBtn || !fileInput) return;
+
+  summarizeBtn.addEventListener('click', async () => {
+    if (!currentPin) {
+      alert('Please select or create an active session first.');
+      return;
+    }
+
+    const file = fileInput.files && fileInput.files[0];
+    if (!file) {
+      alert('Please select a video (MP4) or audio (MP3/WAV) lecture recording first.');
+      return;
+    }
+
+    if (errorBox) {
+      errorBox.style.display = 'none';
+      errorBox.textContent = '';
+    }
+    if (loadingState) loadingState.style.display = 'block';
+    if (resultsContainer) resultsContainer.style.display = 'none';
+    summarizeBtn.disabled = true;
+
+    const formData = new FormData();
+    formData.append('mediaFile', file);
+
+    try {
+      const res = await fetch(`/api/session/${currentPin}/summarize-lecture`, {
+        method: 'POST',
+        body: formData
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to generate lecture summary');
+      }
+
+      renderLectureSummary(data.summary);
+    } catch (err) {
+      console.error('[MLVideoSummarizer] Upload error:', err);
+      if (errorBox) {
+        errorBox.textContent = `Error: ${err.message}`;
+        errorBox.style.display = 'block';
+      }
+    } finally {
+      if (loadingState) loadingState.style.display = 'none';
+      summarizeBtn.disabled = false;
+    }
+  });
+}
+
+/**
+ * Renders the generated lecture summary into the lecturer UI.
+ */
+function renderLectureSummary(summary) {
+  const resultsContainer = document.getElementById('summarizerResultsContainer');
+  const execSummaryEl = document.getElementById('summarizerExecSummary');
+  const chaptersListEl = document.getElementById('summarizerChaptersList');
+  const insightsListEl = document.getElementById('summarizerInsightsList');
+
+  if (!resultsContainer || !summary) return;
+
+  if (execSummaryEl) {
+    execSummaryEl.textContent = summary.executiveSummary || 'No executive summary generated.';
+  }
+
+  if (chaptersListEl) {
+    const chapters = Array.isArray(summary.chapters) ? summary.chapters : [];
+    if (chapters.length === 0) {
+      chaptersListEl.innerHTML = '<div class="text-subtle" style="font-size: 0.8rem;">No chapters generated.</div>';
+    } else {
+      chaptersListEl.innerHTML = chapters.map(ch => `
+        <div style="display: flex; align-items: center; gap: 0.6rem; padding: 0.4rem 0.6rem; background: var(--bg-primary); border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+          <span style="background: rgba(2, 132, 199, 0.2); color: var(--accent-cyan); padding: 0.15rem 0.45rem; border-radius: 4px; font-size: 0.75rem; font-family: var(--font-mono); font-weight: 700;">
+            ${escapeHtml(ch.timestamp || '00:00')}
+          </span>
+          <span style="font-size: 0.85rem; font-weight: 500; color: var(--text-main);">
+            ${escapeHtml(ch.title || 'Untitled Chapter')}
+          </span>
+        </div>
+      `).join('');
+    }
+  }
+
+  if (insightsListEl) {
+    const insights = Array.isArray(summary.unansweredQuestions) ? summary.unansweredQuestions : [];
+    if (insights.length === 0) {
+      insightsListEl.innerHTML = '<div class="text-subtle" style="font-size: 0.8rem; color: var(--accent-emerald);">All student questions were addressed during the lecture!</div>';
+    } else {
+      insightsListEl.innerHTML = insights.map(item => `
+        <div style="padding: 0.5rem 0.75rem; background: var(--bg-primary); border-radius: var(--radius-sm); border-left: 3px solid var(--accent-yellow); font-size: 0.82rem;">
+          <div style="font-weight: 600; color: var(--accent-yellow); margin-bottom: 0.2rem; display: flex; align-items: center; justify-content: space-between;">
+            <span>Question Ref: ${escapeHtml(String(item.questionId || 'N/A'))}</span>
+          </div>
+          <div style="color: var(--text-muted); line-height: 1.4;">
+            ${escapeHtml(item.insight || '')}
+          </div>
+        </div>
+      `).join('');
+    }
+  }
+
+  resultsContainer.style.display = 'flex';
 }
