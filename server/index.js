@@ -981,6 +981,22 @@ app.get('/api/session/:pin/lecture-summary', (req, res) => {
   res.json({ summary: session.lectureSummary || null });
 });
 
+app.get('/api/models', async (req, res) => {
+  try {
+    const { getGenAIClient } = require('./videoSummarizer');
+    const ai = getGenAIClient();
+    const pager = await ai.models.list();
+    const list = (pager && Array.isArray(pager.page)) ? pager.page : [];
+    const models = list.map(m => ({
+      name: m.name,
+      displayName: m.displayName
+    }));
+    res.json({ success: true, count: models.length, models });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // WebSocket Real-time Gateway
 io.on('connection', (socket) => {
   socket.on('join_session', ({ pin, role, studentId }) => {

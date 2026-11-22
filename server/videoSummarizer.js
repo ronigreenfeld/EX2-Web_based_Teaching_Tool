@@ -84,6 +84,44 @@ function getGenAIClient(customApiKey = null) {
 }
 
 /**
+ * Automatically discovers active models available to the authenticated API key.
+ *
+ * @param {Object} ai - GenAI client instance
+ * @param {string} [preferredModel] - Desired model name
+ * @returns {Promise<string>} An available model name supported by Google
+ */
+async function resolveAvailableModel(ai, preferredModel) {
+  try {
+    if (ai.models && typeof ai.models.list === 'function') {
+      const pager = await ai.models.list();
+      const available = [];
+      const items = (pager && Array.isArray(pager.page)) ? pager.page : [];
+      for (const m of items) {
+        const id = (m.name || '').replace(/^models\//, '');
+        if (id) available.push(id);
+      }
+
+      if (available.length > 0) {
+        console.log('[MLVideoSummarizer] Live models available for this API key:', available.join(', '));
+        if (preferredModel && available.includes(preferredModel)) {
+          return preferredModel;
+        }
+        const flashModels = available.filter(id => id.includes('flash'));
+        if (flashModels.length > 0) {
+          const match = flashModels.find(id => id.includes('2.5') || id.includes('2.0') || id.includes('1.5'));
+          return match || flashModels[0];
+        }
+        return available[0];
+      }
+    }
+  } catch (listErr) {
+    console.warn('[MLVideoSummarizer] Note: Model discovery list check returned:', listErr.message);
+  }
+
+  return preferredModel || 'gemini-2.5-flash-lite';
+}
+
+/**
  * Generates an academic lecture summary cross-referencing media content with session Q&A.
  *
  * @param {string} filePath - Absolute path to local MP4/MP3 recording file
@@ -161,13 +199,22 @@ async function generateLectureSummary(filePath, mimeType, questionsArray, sessio
       }
     };
 
+    let chosenModel = targetModel;
+    if (ai.models && typeof ai.models.list === 'function') {
+      chosenModel = await resolveAvailableModel(ai, targetModel);
+    }
+
     const candidateModels = [
+      chosenModel,
       targetModel,
       'gemini-2.5-flash-lite',
       'gemini-2.5-flash',
+      'gemini-2.0-flash',
       'gemini-2.0-flash-lite',
-      'gemini-1.5-flash'
-    ].filter((m, i, arr) => arr.indexOf(m) === i);
+      'gemini-1.5-flash',
+      'gemini-1.5-flash-latest',
+      'gemini-1.5-pro'
+    ].filter(Boolean).filter((m, i, arr) => arr.indexOf(m) === i);
 
     let response = null;
     let lastError = null;
