@@ -102,14 +102,18 @@ async function generateLectureSummary(filePath, mimeType, questionsArray, sessio
 
   try {
     // Step B: Upload the media file using the Gemini File API
+    const resolvedMime = mimeType || 'video/mp4';
     const uploadConfig = {
       file: filePath,
-      mimeType: mimeType || 'video/mp4'
+      mimeType: resolvedMime,
+      config: {
+        mimeType: resolvedMime
+      }
     };
 
     uploadedFile = typeof ai.files.upload === 'function'
       ? await ai.files.upload(uploadConfig)
-      : await ai.files.uploadFile(filePath, { mimeType: uploadConfig.mimeType });
+      : await ai.files.uploadFile(filePath, { mimeType: resolvedMime });
 
     // For video/audio uploads, poll until processing completes if in PROCESSING state
     let activeFile = uploadedFile;

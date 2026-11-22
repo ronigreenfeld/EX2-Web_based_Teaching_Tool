@@ -47,8 +47,15 @@ if (!fs.existsSync(uploadDir)) {
     // Silent fallback
   }
 }
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, uploadDir),
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname) || '.mp4';
+    cb(null, `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`);
+  }
+});
 const upload = multer({
-  dest: uploadDir,
+  storage,
   limits: { fileSize: 150 * 1024 * 1024 } // 150MB limit
 });
 
@@ -932,7 +939,15 @@ app.post('/api/session/:pin/summarize-lecture', upload.single('mediaFile'), asyn
   }
 
   const filePath = req.file.path;
-  const mimeType = req.file.mimetype || 'video/mp4';
+  let mimeType = req.file.mimetype || 'video/mp4';
+  if (!mimeType || mimeType === 'application/octet-stream') {
+    const ext = path.extname(req.file.originalname || '').toLowerCase();
+    if (ext === '.mp4') mimeType = 'video/mp4';
+    else if (ext === '.webm') mimeType = 'video/webm';
+    else if (ext === '.mp3') mimeType = 'audio/mp3';
+    else if (ext === '.wav') mimeType = 'audio/wav';
+    else if (ext === '.mov') mimeType = 'video/quicktime';
+  }
 
   try {
     const questions = qaManager.getQuestions(pin, { includeDismissed: true });
