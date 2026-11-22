@@ -140,10 +140,17 @@ async function generateLectureSummary(filePath, mimeType, questionsArray, sessio
 2. "executiveSummary": Concise TL;DR summary of the lecture contents.
 3. "unansweredQuestions": Array of objects with "questionId" and "insight" describing what the student asked, at what timestamp, and whether/how the lecturer addressed or skipped it.`;
 
+    const filePart = {
+      fileData: {
+        fileUri: activeFile.uri,
+        mimeType: activeFile.mimeType || resolvedMime
+      }
+    };
+
     const response = await ai.models.generateContent({
       model: targetModel,
       contents: [
-        activeFile,
+        filePart,
         promptText
       ],
       config: {
