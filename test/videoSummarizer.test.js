@@ -96,16 +96,25 @@ test('MLVideoSummarizer - generateLectureSummary uploads, queries gemini-1.5-fla
 
         return {
           text: JSON.stringify({
-            chapters: [
-              { timestamp: '00:00', title: 'Introduction to Algorithms' },
-              { timestamp: '02:45', title: 'Quicksort and Partitioning' }
+            tl_dr: "Prof. Alex covered Quicksort runtime analysis and memory efficiency.",
+            smart_chapters: [
+              { timestamp: "00:00", topic: "Introduction to Algorithms" },
+              { timestamp: "02:45", topic: "Quicksort and Partitioning" }
             ],
-            executiveSummary: 'Prof. Alex covered Quicksort runtime analysis and memory efficiency.',
-            unansweredQuestions: [
+            confusion_hotspots: [
               {
-                questionId: 'q_1',
-                insight: 'Student asked X at 03:15, but the lecturer moved on to Y without answering.'
+                time_range: "03:15 - 04:30",
+                issue: "Students struggled with partitioning invariants, evidenced by video pause and Q&A questions."
               }
+            ],
+            action_items: [
+              "Upload comparable code example",
+              "Answer Alice's question about partitioning"
+            ],
+            extracted_glossary: [
+              "Quicksort",
+              "Partitioning",
+              "Pivot"
             ]
           })
         };
@@ -122,15 +131,26 @@ test('MLVideoSummarizer - generateLectureSummary uploads, queries gemini-1.5-fla
   );
 
   assert.strictEqual(capturedModel, 'gemini-3.5-flash-lite');
-  assert.ok(capturedSystemInstruction.includes('You are an academic assistant'));
+  assert.ok(capturedSystemInstruction.includes('academic assistant'));
   assert.strictEqual(uploadedFileName, 'files/mock_lecture_video_123');
   assert.strictEqual(deletedFileName, 'files/mock_lecture_video_123'); // Verified cleanup
 
+  // Test 5 new schema fields
+  assert.strictEqual(result.tl_dr, 'Prof. Alex covered Quicksort runtime analysis and memory efficiency.');
+  assert.strictEqual(result.smart_chapters.length, 2);
+  assert.strictEqual(result.smart_chapters[0].topic, 'Introduction to Algorithms');
+  assert.strictEqual(result.confusion_hotspots.length, 1);
+  assert.strictEqual(result.confusion_hotspots[0].time_range, '03:15 - 04:30');
+  assert.strictEqual(result.action_items.length, 2);
+  assert.strictEqual(result.action_items[0], 'Upload comparable code example');
+  assert.strictEqual(result.extracted_glossary.length, 3);
+  assert.strictEqual(result.extracted_glossary[0], 'Quicksort');
+
+  // Test backward-compatibility aliases
   assert.strictEqual(result.chapters.length, 2);
   assert.strictEqual(result.chapters[0].title, 'Introduction to Algorithms');
   assert.strictEqual(result.executiveSummary, 'Prof. Alex covered Quicksort runtime analysis and memory efficiency.');
   assert.strictEqual(result.unansweredQuestions.length, 1);
-  assert.strictEqual(result.unansweredQuestions[0].questionId, 'q_1');
 });
 
 test('MLVideoSummarizer - throws descriptive error if GEMINI_API_KEY is missing and no client injected', async () => {

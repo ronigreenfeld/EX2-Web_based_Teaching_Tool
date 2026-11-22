@@ -2392,52 +2392,112 @@ function setupLectureSummarizer() {
 }
 
 /**
- * Renders the generated lecture summary into the lecturer UI.
+ * Renders the generated lecture summary into the lecturer UI adhering to the 5-field schema:
+ * - tl_dr (Student Announcement Email)
+ * - smart_chapters
+ * - confusion_hotspots
+ * - action_items
+ * - extracted_glossary
  */
 function renderLectureSummary(summary) {
   const resultsContainer = document.getElementById('summarizerResultsContainer');
-  const execSummaryEl = document.getElementById('summarizerExecSummary');
-  const chaptersListEl = document.getElementById('summarizerChaptersList');
-  const insightsListEl = document.getElementById('summarizerInsightsList');
+  const tlDrEl = document.getElementById('summarizerTlDr') || document.getElementById('summarizerExecSummary');
+  const copyBtn = document.getElementById('summarizerCopyEmailBtn');
+  const smartChaptersEl = document.getElementById('summarizerSmartChapters') || document.getElementById('summarizerChaptersList');
+  const confusionEl = document.getElementById('summarizerConfusionHotspots') || document.getElementById('summarizerInsightsList');
+  const actionItemsEl = document.getElementById('summarizerActionItems');
+  const glossaryEl = document.getElementById('summarizerGlossary');
 
   if (!resultsContainer || !summary) return;
 
-  if (execSummaryEl) {
-    execSummaryEl.textContent = summary.executiveSummary || 'No executive summary generated.';
+  // 1. TL;DR (Student Announcement Email)
+  const announcementText = summary.tl_dr || summary.executiveSummary || 'No summary generated.';
+  if (tlDrEl) {
+    tlDrEl.textContent = `"${announcementText}"`;
   }
 
-  if (chaptersListEl) {
-    const chapters = Array.isArray(summary.chapters) ? summary.chapters : [];
+  if (copyBtn) {
+    copyBtn.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(announcementText);
+        const originalText = copyBtn.textContent;
+        copyBtn.textContent = '✅ Copied!';
+        setTimeout(() => { copyBtn.textContent = originalText; }, 2000);
+      } catch (e) {
+        alert('Copied summary to clipboard!');
+      }
+    };
+  }
+
+  // 2. Smart Chapters
+  if (smartChaptersEl) {
+    const chapters = Array.isArray(summary.smart_chapters) && summary.smart_chapters.length > 0
+      ? summary.smart_chapters
+      : (Array.isArray(summary.chapters) ? summary.chapters.map(c => ({ timestamp: c.timestamp, topic: c.title || c.topic })) : []);
+
     if (chapters.length === 0) {
-      chaptersListEl.innerHTML = '<div class="text-subtle" style="font-size: 0.8rem;">No chapters generated.</div>';
+      smartChaptersEl.innerHTML = '<div class="text-subtle" style="font-size: 0.8rem;">No chapters generated.</div>';
     } else {
-      chaptersListEl.innerHTML = chapters.map(ch => `
-        <div style="display: flex; align-items: center; gap: 0.6rem; padding: 0.4rem 0.6rem; background: var(--bg-primary); border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+      smartChaptersEl.innerHTML = chapters.map(ch => `
+        <div style="display: flex; align-items: center; gap: 0.6rem; padding: 0.45rem 0.65rem; background: var(--bg-primary); border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
           <span style="background: rgba(2, 132, 199, 0.2); color: var(--accent-cyan); padding: 0.15rem 0.45rem; border-radius: 4px; font-size: 0.75rem; font-family: var(--font-mono); font-weight: 700;">
             ${escapeHtml(ch.timestamp || '00:00')}
           </span>
           <span style="font-size: 0.85rem; font-weight: 500; color: var(--text-main);">
-            ${escapeHtml(ch.title || 'Untitled Chapter')}
+            ${escapeHtml(ch.topic || 'Untitled Topic')}
           </span>
         </div>
       `).join('');
     }
   }
 
-  if (insightsListEl) {
-    const insights = Array.isArray(summary.unansweredQuestions) ? summary.unansweredQuestions : [];
-    if (insights.length === 0) {
-      insightsListEl.innerHTML = '<div class="text-subtle" style="font-size: 0.8rem; color: var(--accent-emerald);">All student questions were addressed during the lecture!</div>';
+  // 3. Confusion Hotspots
+  if (confusionEl) {
+    const hotspots = Array.isArray(summary.confusion_hotspots) && summary.confusion_hotspots.length > 0
+      ? summary.confusion_hotspots
+      : (Array.isArray(summary.unansweredQuestions) ? summary.unansweredQuestions.map(u => ({ time_range: 'During lecture', issue: u.insight || u.issue })) : []);
+
+    if (hotspots.length === 0) {
+      confusionEl.innerHTML = '<div class="text-subtle" style="font-size: 0.8rem; color: var(--accent-emerald);">No notable student confusion hotspots detected!</div>';
     } else {
-      insightsListEl.innerHTML = insights.map(item => `
-        <div style="padding: 0.5rem 0.75rem; background: var(--bg-primary); border-radius: var(--radius-sm); border-left: 3px solid var(--accent-yellow); font-size: 0.82rem;">
-          <div style="font-weight: 600; color: var(--accent-yellow); margin-bottom: 0.2rem; display: flex; align-items: center; justify-content: space-between;">
-            <span>Question Ref: ${escapeHtml(String(item.questionId || 'N/A'))}</span>
+      confusionEl.innerHTML = hotspots.map(spot => `
+        <div style="padding: 0.55rem 0.75rem; background: var(--bg-primary); border-radius: var(--radius-sm); border-left: 3px solid var(--accent-red); font-size: 0.82rem;">
+          <div style="font-weight: 600; color: #f87171; margin-bottom: 0.25rem; display: flex; align-items: center; gap: 0.4rem;">
+            <span>⏱️ ${escapeHtml(spot.time_range || 'During lecture')}</span>
           </div>
-          <div style="color: var(--text-muted); line-height: 1.4;">
-            ${escapeHtml(item.insight || '')}
+          <div style="color: var(--text-muted); line-height: 1.45;">
+            ${escapeHtml(spot.issue || '')}
           </div>
         </div>
+      `).join('');
+    }
+  }
+
+  // 4. Action Items
+  if (actionItemsEl) {
+    const actions = Array.isArray(summary.action_items) ? summary.action_items : [];
+    if (actions.length === 0) {
+      actionItemsEl.innerHTML = '<div class="text-subtle" style="font-size: 0.8rem; color: var(--text-muted);">No pending action items identified.</div>';
+    } else {
+      actionItemsEl.innerHTML = actions.map(act => `
+        <div style="display: flex; align-items: flex-start; gap: 0.55rem; padding: 0.4rem 0.6rem; background: var(--bg-primary); border-radius: var(--radius-sm); border: 1px solid var(--border-color); font-size: 0.82rem;">
+          <span style="color: var(--accent-yellow); margin-top: 0.1rem;">•</span>
+          <span style="color: var(--text-main); line-height: 1.4;">${escapeHtml(act)}</span>
+        </div>
+      `).join('');
+    }
+  }
+
+  // 5. Extracted Glossary
+  if (glossaryEl) {
+    const terms = Array.isArray(summary.extracted_glossary) ? summary.extracted_glossary : [];
+    if (terms.length === 0) {
+      glossaryEl.innerHTML = '<div class="text-subtle" style="font-size: 0.8rem; color: var(--text-muted);">No key terms extracted.</div>';
+    } else {
+      glossaryEl.innerHTML = terms.map(term => `
+        <span style="display: inline-block; padding: 0.25rem 0.6rem; background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 9999px; font-size: 0.78rem; font-weight: 500;">
+          📖 ${escapeHtml(term)}
+        </span>
       `).join('');
     }
   }

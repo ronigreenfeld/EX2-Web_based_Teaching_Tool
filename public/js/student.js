@@ -221,14 +221,16 @@ function renderStudentCourses(courses) {
       background: ${course.isLiveNow ? 'var(--accent-emerald-light)' : 'var(--bg-secondary)'};
       border: 1px solid ${course.isLiveNow ? 'var(--accent-emerald)' : 'var(--border-color)'};
       border-radius: 10px;
-      padding: 0.75rem 0.9rem;
+      padding: 0.75rem 0.85rem;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 0.8rem;
+      gap: 0.6rem;
       box-shadow: ${course.isLiveNow ? '0 2px 10px rgba(21, 128, 61, 0.12)' : 'none'};
       transition: all 0.2s ease;
       cursor: pointer;
+      box-sizing: border-box;
+      max-width: 100%;
     `;
 
     // Clicking anywhere on the course card opens the 24/7 Course Portal
@@ -237,7 +239,7 @@ function renderStudentCourses(courses) {
     });
 
     const left = document.createElement('div');
-    left.style.maxWidth = '62%';
+    left.style.cssText = 'flex: 1; min-width: 0; overflow: hidden;';
 
     const titleRow = document.createElement('div');
     titleRow.style.fontSize = '0.85rem';
@@ -249,12 +251,12 @@ function renderStudentCourses(courses) {
     if (course.isLiveNow) {
       titleRow.innerHTML = `
         <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--accent-emerald); box-shadow:0 0 8px var(--accent-emerald); flex-shrink: 0;"></span>
-        <span style="color:var(--accent-emerald); font-weight:800;">${course.courseId}</span>
+        <span style="color:var(--accent-emerald); font-weight:800; flex-shrink: 0;">${course.courseId}</span>
         <span style="color: var(--text-main); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${course.courseName}</span>
       `;
     } else {
       titleRow.innerHTML = `
-        <span style="color:var(--text-muted); font-weight:700;">${course.courseId}</span>
+        <span style="color:var(--text-muted); font-weight:700; flex-shrink: 0;">${course.courseId}</span>
         <span class="text-subtle" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${course.courseName}</span>
       `;
     }
@@ -263,6 +265,9 @@ function renderStudentCourses(courses) {
     subRow.className = 'text-subtle';
     subRow.style.fontSize = '0.72rem';
     subRow.style.marginTop = '0.2rem';
+    subRow.style.overflow = 'hidden';
+    subRow.style.textOverflow = 'ellipsis';
+    subRow.style.whiteSpace = 'nowrap';
 
     if (course.isLiveNow) {
       const lessonTitle = course.currentLesson ? `Lesson ${course.currentLesson.lessonNumber}: ${course.currentLesson.title || ''}` : 'Live';
@@ -276,17 +281,14 @@ function renderStudentCourses(courses) {
     card.appendChild(left);
 
     const right = document.createElement('div');
-    right.style.display = 'flex';
-    right.style.alignItems = 'center';
-    right.style.gap = '0.35rem';
-    right.style.flexShrink = '0';
+    right.style.cssText = 'display: flex; align-items: center; gap: 0.35rem; flex-shrink: 0;';
 
     if (course.isLiveNow && course.activePin) {
       const joinBtn = document.createElement('button');
       joinBtn.type = 'button';
       joinBtn.className = 'btn btn-primary';
-      joinBtn.style.padding = '0.38rem 0.6rem';
-      joinBtn.style.fontSize = '0.75rem';
+      joinBtn.style.padding = '0.35rem 0.55rem';
+      joinBtn.style.fontSize = '0.74rem';
       joinBtn.style.fontWeight = '700';
       joinBtn.style.whiteSpace = 'nowrap';
       joinBtn.innerHTML = `⚡ Join (${course.activePin})`;
@@ -301,11 +303,11 @@ function renderStudentCourses(courses) {
     const portalBtn = document.createElement('button');
     portalBtn.type = 'button';
     portalBtn.className = course.isLiveNow ? 'btn btn-outline' : 'btn btn-primary';
-    portalBtn.style.padding = '0.38rem 0.6rem';
-    portalBtn.style.fontSize = '0.75rem';
+    portalBtn.style.padding = '0.35rem 0.55rem';
+    portalBtn.style.fontSize = '0.74rem';
     portalBtn.style.fontWeight = '700';
     portalBtn.style.whiteSpace = 'nowrap';
-    portalBtn.innerHTML = `📚 Forum & Attendance ➔`;
+    portalBtn.innerHTML = course.isLiveNow ? '📚 Portal ➔' : '📚 Forum & Attendance ➔';
     portalBtn.title = 'Open course forum and personal attendance history';
     portalBtn.addEventListener('click', (e) => {
       e.stopPropagation();

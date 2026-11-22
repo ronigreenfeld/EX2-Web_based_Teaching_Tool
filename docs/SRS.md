@@ -1,78 +1,92 @@
 # Software Requirements Specification (SRS)
-## Project: EduFlow – Unified Web-Based Classroom Teaching Suite
-**Standard:** IEEE 830 Concise Edition | **Platform:** Unified Real-Time Classroom Suite | **Date:** November 2026
+## Project: EduFlow – Web-Based Classroom Teaching Suite
+**Standard:** IEEE Std 830-1998 (Concise Engineering Edition) | **Date:** November 2026
 
 ---
 
-## 1. System Vision & Overview
+## 1. System Vision & Architecture Principles
 
-EduFlow is an integrated, privacy-first web-based classroom teaching suite operating under the **KISS** principle. It unifies **Ambient Acoustic Presence Verification** with real-time **Interactive Teaching Tools** (Q&A Backchannel, Micro-Polls, Word Clouds, and Silent Pace Gauge) over a shared WebSocket/PWA infrastructure.
+EduFlow is an integrated, privacy-centric web platform designed to streamline classroom management and augment in-person pedagogy. Operating under the KISS (Keep It Simple, Stupid) design paradigm, the platform unifies acoustic physical presence verification with interactive classroom feedback over a shared WebSocket and PWA infrastructure.
 
-### Core Operating Philosophy:
-* **Unified Single Platform**: Attendance and interactive teaching run over one shared real-time event pipeline and unified session PIN.
-* **Zero Overhead for Lecturer**: Automated checkpoint scheduler, 1-click poll launcher with live visual charts, and prioritized Q&A.
-* **Zero Overhead & Full Privacy for Student**: Runs in mobile PWA without native app downloads; mic activates for only 3 seconds; questions support anonymous posting.
+### Operating Directives:
+* **Unified Event Pipeline:** Attendance tracking, comprehension polling, live Q&A, and pace monitoring operate through a single 4-digit PIN session without external tools.
+* **Frictionless Instructor Experience:** Fully automated random checkpoint scheduling, single-click poll launching with animated Chart.js distributions, and centralized moderation.
+* **Privacy-First Mobile Architecture:** Runs as a zero-install progressive web application (PWA). Microphones activate strictly for 3 seconds per checkpoint, raw audio is never recorded, and student question feeds support anonymous identity masking.
 
 ---
 
 ## 2. Functional Requirements (FR) Matrix
 
-| ID | Requirement Name | Key Specification (1–2 Sentences Max) |
-| :--- | :--- | :--- |
-| **FR-01** | **Session Setup & Scheduler** | Lecturer creates unified session with duration, checkpoint count ($N \in [1, 5]$), and generates a shared 4-digit PIN + QR code. |
-| **FR-02** | **Student Join & iOS PWA Gate** | Client detects OS; on iOS Safari, enforces *"Add to Home Screen"* (`display-mode: standalone`) to unlock background Web Push and offline cache. |
-| **FR-03** | **On-Demand Web Push & Stale Check** | Server wakes sleeping devices via high-priority Web Push (TTL = 25s); client drops pushes $>25\text{s}$ old and aborts verification without opening mic. |
-| **FR-04** | **Dual-Window Raw Audio Capture** | Client requests raw mic (`echoCancellation: false`); Stage 1 captures 3s speech energy envelope (60 frames @ 50ms, 300Hz–2500Hz); Stage 2 (if needed) captures 800ms window at second 24 for beacon detection. |
-| **FR-05** | **Lecturer Rolling Buffer & NTP Sync** | Host maintains a 25s circular RAM buffer of continuous 50ms speech energy frames normalized via NTP offset (`serverTimeOffset`) to extract matching student intervals. |
-| **FR-06** | **Immediate Mic Termination & Zero Audio Storage** | Client closes mic tracks immediately upon Stage 1 success ($\le 3\text{s}$) or Stage 2 completion; raw audio is never recorded, stored, or transmitted. |
-| **FR-07** | **2-Stage Waterfall Verification Pipeline** | Server correlates Z-score normalized Speech Envelope ($r \ge 0.60$ with $\pm 3$ frame lag tolerance); falls back to second 24.0 harmonic chord (1850Hz, 2450Hz, 3100Hz) requiring Local SNR $\ge 7.5\text{dB}$ on $\ge 2$ frequencies. |
-| **FR-08** | **Quorum Attendance Evaluation** | Student is marked `PRESENT` if verified in $\ge \lceil N / 2 \rceil$ checkpoints (e.g. 2 of 3 passes), automatically tolerating temporary restroom breaks. |
-| **FR-09** | **Soft Device Binding (Anti-Proxy)** | Enforces 1 active session token per student ID; logging in from another device invalidates the original session and increments migration audit. |
-| **FR-10** | **Spreadsheet Export & Reporting** | Dashboard exports combined attendance rosters, quiz performance, and confidence metrics to gradebook-ready `.csv` and `.xlsx` workbooks offline. |
-| **FR-11** | **Live & Persistent Q&A Backchannel** | Students submit questions (anonymous or identified) and upvote peers' queries with single-vote deduplication; lecturer moderates (pin, answer), and threads persist into an offline course forum. |
-| **FR-12** | **In-Situ Micro-Polls & Pop Quizzes** | Lecturer launches single/multi-choice polls with 30s countdown; student PWAs receive instant response modals, and the lecturer screen streams live animated distribution charts (Chart.js / SVG). |
-| **FR-13** | **Interactive Dynamic Word Cloud** | Lecturer broadcasts an open prompt, aggregating free-form student keyword submissions into a real-time animated word cloud on the presentation display. |
-| **FR-14** | **Silent Comprehension & Pace Meter** | Students submit 1-tap pace sentiment (Too Fast / Confused / Good Pace); system aggregates a 5-minute rolling decay index displayed *strictly* on the lecturer dashboard. |
-| **FR-15** | **ML Video & Q&A Summarizer** | Lecturer uploads a 3–5 min lecture recording (MP4/MP3) via dashboard; system synchronizes question timestamps relative to `sessionStartTime` and calls Google Gemini API (`@google/genai` with `gemini-1.5-flash`) to generate structured chapters, executive summary, and unanswered question insights. |
-| **FR-16** | **Future: LLM Homework Review (Stub)** | *(Architecture Stub)* Automated rubric-based assignment evaluation, code analysis, and cohort benchmark generator. |
+| Requirement ID | Module | Title | Technical Specification |
+| :--- | :--- | :--- | :--- |
+| **FR-01** | Session Management | Session Setup & Scheduler | Instructor initiates a session specifying course ID, duration, and checkpoint count ($N \in [1, 5]$). System generates a 4-digit PIN, QR code, and arms a Poisson-distributed random timer. |
+| **FR-02** | Client PWA | PWA Gate & Clock Sync | Enforces standalone PWA execution on iOS Safari (`display-mode: standalone`). Computes network round-trip time and clock skew (`serverTimeOffset`) via a 3-way NTP handshake upon join. |
+| **FR-03** | Notification Tier | On-Demand Push & TTL | Wakes sleeping mobile clients via RFC 8292 VAPID Web Push with a 25-second TTL. Clients discard notifications received after 25 seconds without opening the microphone. |
+| **FR-04** | Signal Ingestion | Dual-Window Audio Capture | Host records continuous 50ms frames of voice energy (300Hz-2500Hz) and 50Hz standardized room baseline slices. Student captures 60 frames (50ms each) and a 512-bin FFT spectrum over a 3-second window (`echoCancellation: false`). |
+| **FR-05** | Host Memory | 25-Second Rolling Buffer | Host maintains a circular in-memory buffer retaining the preceding 25 seconds of normalized audio frames, enabling temporal alignment with student verification payloads. |
+| **FR-06** | Privacy Engine | Immediate Microphone Cutoff | Client closes and releases all audio tracks immediately upon verification ($\le 3\text{s}$) or stage completion. Raw audio waveforms are never saved, stored, or transmitted. |
+| **FR-07** | DSP Engine | 3-Layer Acoustic Waterfall | Server evaluates: **Layer 1: Speech Cadence** (Lagged Pearson Correlation $r \ge 0.60$, $\pm 400\text{ms}$ lag); **Layer 2: Room Resonance Baseline** (150Hz-450Hz Cosine Similarity $\ge 60\%$) with Muffled Door Barrier Gate; **Layer 3: Harmonic Beacon Chime** (400ms chord at 1850Hz, 2450Hz, 3100Hz with relative SNR $\ge 5.0\text{dB}$ and power $\ge -70.0\text{dB}$). |
+| **FR-08** | Attendance Logic | Quorum Rule Evaluation | Students achieve full attendance credit if verified in $\ge \lceil N / 2 \rceil$ checkpoints (e.g., passing 2 of 3 samples), automatically tolerating transient restroom absences. |
+| **FR-09** | Security & Auth | Soft Device Binding | Enforces a single active JWT device token per student ID. Subsequent logins from secondary devices immediately invalidate previous tokens and record a migration audit log. |
+| **FR-10** | Data Export | Audit Spreadsheet Export | Compiles attendance records, acoustic confidence metrics, quiz scores, and timestamps into gradebook-compliant `.xlsx` and `.csv` files locally via SheetJS. |
+| **FR-11** | Interactive Tools | Prioritized Q&A Backchannel | Students post questions publicly or anonymously. Peers upvote entries with single-vote deduplication, dynamically reordering the instructor's queue. Threads persist to an offline course forum. |
+| **FR-12** | Interactive Tools | In-Situ Micro-Polls | Instructor launches 30-second single/multiple-choice polls. Student PWAs display modal overlays; the host screen renders real-time animated bar charts via Chart.js. |
+| **FR-13** | Interactive Tools | Dynamic Word Cloud | Ingests free-form single-word student submissions (maximum 20 characters), normalizes text, and renders an animated SVG frequency word cloud on the room display. |
+| **FR-14** | Interactive Tools | Silent Lecture Pace Meter | Ingests 3-state student pace feedback (Too Fast, Good Pace, Confused) into an anonymous 5-minute rolling exponential decay window displayed exclusively to the instructor. |
+| **FR-15** | Post-Session AI | Multimodal Video Summarizer | Processes 3-5 minute lecture recordings cross-referenced with timeline student questions using the Google Gemini Multimodal API (`gemini-3.5-flash-lite`). Outputs structured 5-part JSON schema. |
+| **FR-16** | Future Roadmap | LLM Assignment Review (Stub) | Architecture placeholder for automated rubric-based code and written assignment evaluation with cohort benchmarking. |
 
-### ML Video & Q&A Summarizer Output Schema (FR-15):
+---
+
+## 3. Multimodal Lecture Summarizer Output Schema (FR-15)
+
 ```json
 {
-  "chapters": [
-    { "timestamp": "00:00", "title": "Topic Name" }
+  "tl_dr": "A 2-3 sentence summary intended for a student announcement email.",
+  "smart_chapters": [
+    { "timestamp": "00:00", "topic": "Topic Name" }
   ],
-  "executiveSummary": "Brief TL;DR of the lecture",
-  "unansweredQuestions": [
-    {
-      "questionId": "q_1",
-      "insight": "Student asked X at 03:15, but the lecturer moved on to Y without answering."
+  "confusion_hotspots": [
+    { 
+      "time_range": "12:00 - 15:00", 
+      "issue": "Students struggled with X, evidenced by video context and Q&A questions."
     }
-  ]
+  ],
+  "action_items": [
+    "Upload comparable code example",
+    "Answer Idan's question about multiple inheritance"
+  ],
+  "extracted_glossary": ["Term1", "Term2"]
 }
 ```
 
 ---
 
-## 3. Non-Functional Requirements (NFR)
+## 4. Non-Functional Requirements (NFR)
 
-* **NFR-PERF (Speed & Concurrency)**: Client FFT $\le 200\text{ms}$; poll vote ingestion $\le 100\text{ms}$; live chart update $\le 250\text{ms}$; supports 500 simultaneous connected students per room.
-* **NFR-PRIV (Privacy & Anonymity)**: Raw audio never leaves volatile RAM; anonymous Q&A masks student identity across all UI feeds while preserving token integrity.
-* **NFR-BAT (Battery)**: Standby mobile battery consumption $\le 0.05\%$ over a 90-minute lecture.
-* **NFR-SEC (Security)**: TLS 1.3 encryption (HTTPS/WSS); RFC 8292 VAPID-signed Web Push payloads; HMAC-SHA256 device tokens.
-* **NFR-USAB (KISS Usability)**: Maximum 2 taps for student to answer a poll or verify attendance; 1-click poll launch for lecturer.
+| ID | Category | Specification Metric |
+| :--- | :--- | :--- |
+| **NFR-PERF-01** | Latency | End-to-end WebSocket message propagation $\le 100\text{ms}$ under nominal local network conditions. |
+| **NFR-PERF-02** | DSP Computation | Client FFT generation and feature vector extraction $\le 200\text{ms}$ on standard mobile hardware. |
+| **NFR-PERF-03** | Concurrency | Host server supports 500 concurrently connected WebSocket clients per classroom session without memory leakage. |
+| **NFR-PRIV-01** | Privacy | Microphone sampling duration strictly limited to 3 seconds. Audio buffers discarded from volatile memory immediately post-analysis. |
+| **NFR-PRIV-02** | Anonymity | Anonymous Q&A submissions strip student identifiers before broadcasting to client feeds and database tables. |
+| **NFR-BAT-01** | Mobile Efficiency | Background battery consumption during a 90-minute lecture session $\le 0.05\%$. |
+| **NFR-SEC-01** | Transport Encryption | All traffic encrypted via TLS 1.3 (HTTPS and WSS). Web Push payloads signed using RFC 8292 VAPID specifications. |
+| **NFR-USAB-01** | Ergonomics | Maximum 2 taps required for a student to verify presence or submit a poll response. |
 
 ---
 
-## 4. Edge Cases & Exception Handling
+## 5. Edge Cases & Fault Tolerance Matrix
 
-| Scenario | System Mitigation |
+| Edge Case Scenario | System Mitigation Strategy |
 | :--- | :--- |
-| **Remote / Attenuated Spoof Attempt** | Absent student samples quiet or muffled audio $\rightarrow$ Dual-band correlation detects missing spectral profile $\rightarrow$ Rejected (`ACOUSTIC_MISMATCH`). |
-| **WhatsApp Forwarded PIN** | Remote student enters PIN from home $\rightarrow$ Room acoustics mismatch $\rightarrow$ Rejected. |
-| **Duplicate Poll / Q&A Upvoting** | Server validates student device token and enforces single-vote constraint per item. |
-| **Inappropriate Q&A Submission** | Lecturer dashboard provides 1-click hide/delete control with audit token logging. |
-| **Late Response / Stale Notification** | If within 25s, matched via Rolling Buffer; if network delayed push $>25\text{s}$, client detects stale token and aborts. |
-| **Dead-Silent Room (No AC/Voice)** | Natural HVAC and electrical ballasts provide baseline peaks, or lecturer emits brief acoustic anchor. |
-| **Offline Classroom / Network Blackout** | Offline Sync Manager caches Q&A and attendance proofs in `IndexedDB` (`Store-and-Forward`) until reconnect. |
-| **Hybrid / Zoom Lecture** | Lecturer enables "Hybrid Mode"; Zoom participants tagged as `Present (Zoom)` via passcode. |
+| **Remote Bedroom Spoofing** | Absent student attempts check-in from home. Speech cadence correlation fails and room spectral baseline lacks classroom ambient harmonics, resulting in `ACOUSTIC_MISMATCH`. |
+| **Hallway / Closed-Door Leakage** | Student samples audio outside a closed classroom door. Layer 2 Muffled Door Gate detects missing formants ($\ge 500\text{Hz}$) due to wall/door barrier attenuation. Confidence capped at $\le 28\%$; verification rejected. |
+| **WhatsApp PIN Forwarding** | Remote student enters valid 4-digit PIN received via messaging app. System proceeds to acoustic verification; mismatch in ambient acoustic vector rejects the attempt. |
+| **Stale Web Push Notification** | Mobile device receives push notification with $>25\text{s}$ network delay. Client verifies timestamp, detects expiration, and aborts verification without opening the microphone. |
+| **Dead-Silent Lecture Hall** | If lecture hall lacks speech or mechanical hum, system seamlessly falls back to Layer 3: host plays a 400ms chord (1850Hz, 2450Hz, 3100Hz) at second 20.0, detected with SNR $\ge 5.0\text{dB}$. |
+| **Complete Network Blackout** | Lecture hall experiences loss of internet connectivity. OfflineSyncManager utilizes IndexedDB to queue local attendance vectors and questions, automatically synchronizing upon exit. |
+| **Duplicate Voting & Upvoting** | Server validates client device tokens and rejects subsequent vote submissions with `DUPLICATE_VOTE_REJECTED`. |
+| **Inappropriate Q&A Submissions** | Lecturer dashboard provides single-click "Dismiss" and "Hide" actions, immediately removing offensive content from all client displays. |
+| **Hybrid / Zoom Participation** | Lecturer enables "Hybrid Mode" in session settings. Remote students enter a pre-shared Zoom passcode, marking their status as `Present (Zoom)` without acoustic verification. |

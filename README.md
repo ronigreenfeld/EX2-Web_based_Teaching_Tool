@@ -1,100 +1,113 @@
-# EduFlow: Modern Web-Based Classroom Teaching Suite
+# EduFlow: Web-Based Classroom Teaching Suite
 
-> **A KISS-driven, privacy-first web platform combining autonomous acoustic attendance verification with real-time classroom engagement (Q&A backchannel, in-situ micro-polls, word clouds, and silent pace feedback).**
+> **A lightweight, privacy-first web platform combining autonomous acoustic presence verification with real-time classroom engagement, in-situ assessment, and post-session multimodal lecture summarization.**
 
-[![Status: Unified Platform Active](https://img.shields.io/badge/Status-Unified%20Platform%20Active-brightgreen.svg)]()
+[![Status: Active](https://img.shields.io/badge/Status-Active-brightgreen.svg)]()
 [![Platform: Web / PWA](https://img.shields.io/badge/Platform-Web%20%2F%20PWA-blue.svg)]()
-[![Architecture: KISS & Modular](https://img.shields.io/badge/Architecture-KISS%20%26%20Modular-orange.svg)]()
+[![Architecture: Modular & Event-Driven](https://img.shields.io/badge/Architecture-Modular%20%26%20Event--Driven-orange.svg)]()
 [![Backend: Node.js](https://img.shields.io/badge/Backend-Node.js-339933.svg?logo=node.js&logoColor=white)]()
 [![Realtime: Socket.io](https://img.shields.io/badge/Realtime-Socket.io-010101.svg?logo=socketdotio&logoColor=white)]()
-[![Audio: Web Audio API](https://img.shields.io/badge/DSP-HTML5%20Web%20Audio-orange.svg)]()
-[![Charts: Chart.js](https://img.shields.io/badge/Charts-Chart.js-FF6384.svg?logo=chartdotjs&logoColor=white)]()
+[![DSP: Web Audio API](https://img.shields.io/badge/DSP-HTML5%20Web%20Audio-orange.svg)]()
+[![AI: Google Gemini](https://img.shields.io/badge/AI-Google%20Gemini-blueviolet.svg)]()
 [![Database: SQLite](https://img.shields.io/badge/Database-SQLite-003B57.svg?logo=sqlite&logoColor=white)]()
 
 ---
 
-### Core Tech Stack
-`Node.js` • `Socket.io` • `HTML5 Web Audio API (FFT)` • `Chart.js` • `SQLite3` • `Standalone PWA & Web Push`
+![EduFlow Hero UI Mockup](./docs/assets/eduflow_ui_mockup.jpg)
 
 ---
 
-## 1. System Overview & Visual Architecture
+## 1. Executive Summary
 
-EduFlow transforms university lectures by replacing fragmented, single-purpose tools with a **single unified classroom session**. Under one 4-digit PIN, it provides mathematical proof of physical presence and enables frictionless in-class interaction:
-
-> *"Is the student's device physically breathing the same acoustic air as the lecturer at this moment, while actively participating in the lecture's flow?"*
-
-![EduFlow Architecture Diagram](./docs/assets/eduflow_architecture.jpg)
-
-### Why It Wins (Core Innovations):
-* **Anti-WhatsApp Presence Verification**: 2-Stage Waterfall Verification (Stage 1 Speech Envelope Correlation + Stage 2 Harmonic Beacon Chime at second 24) rejects remote students entering forwarded PINs.
-* **Zero Battery Drain & Full Privacy**: Microphones activate for **only 3 seconds** upon on-demand user verification; tracks close immediately upon verification. Zero continuous listening; zero raw audio recorded or stored.
-* **Anonymous Q&A Backchannel & Upvoting**: Students submit questions publicly or anonymously; peer upvoting dynamically surfaces critical difficulties to the lecturer console.
-* **In-Situ Assessment & Word Clouds**: 30-second comprehension micro-polls with real-time animated charts (`Chart.js`) and dynamic icebreaker word clouds (`d3-cloud`).
-* **Silent Dynamic Pace Meter**: Discreet, 5-minute decaying sentiment gauge (*Too Fast / Confused / Good Pace*) visible *strictly* to the lecturer, eliminating student embarrassment.
-* **100% Web Sandbox (PWA)**: Zero-install application running smoothly in mobile Safari (iOS 16.4+) and Chrome (Android) with Web Push notification triggers.
-* **Instant Offline & Online Export**: 1-click Excel/CSV gradebook export, with session threads archived in SQLite for post-lecture forum review.
+EduFlow unifies university lecture operations within a single, cohesive web session accessed via a 4-digit PIN. The platform replaces fragmented, third-party classroom utilities with two integrated capabilities:
+1. **Mathematical In-Room Presence Proof:** Verifies whether student devices occupy the exact acoustic environment of the lecturer without continuous tracking or biometric surveillance.
+2. **Real-Time Interactive Engagement:** Synchronous backchannel Q&A with peer upvoting, 30-second comprehension micro-polls with live animated charts, dynamic icebreaker word clouds, and silent lecture pace feedback.
+3. **Post-Session Multimodal Summarization:** Cross-references recorded lecture audio/video with time-stamped student interactions using Google Gemini to extract actionable pedagogical insights.
 
 ---
 
-## 2. User Experience Mockup (Live Demo View)
+## 2. Core Architectural Pillars
 
-![EduFlow UI Mockup](./docs/assets/eduflow_ui_mockup.jpg)
+### Pillar 1: Autonomous Multi-Layer Acoustic Attendance
+* **Dual-Window Ingestion:** The lecturer host captures a rolling 25-second continuous buffer of 50ms audio frames (speech cadence envelope and standardized room baseline slices). Student devices capture a discrete 3-second sample upon receiving a push notification.
+* **Layer 1: Speech Cadence Correlation (Primary):** Evaluates voice energy envelopes across 300Hz-2500Hz using Lagged Pearson Cross-Correlation ($r \ge 0.60$ across a $\pm 400\text{ms}$ search window). Confirms attendance within 1-3 seconds during active speech.
+* **Layer 2: Room Resonance Baseline & Muffled Barrier Gate:** Extracts ambient stationary frequencies (150Hz-450Hz) via Cosine Similarity and Peak Overlap Ratio ($\ge 60\%$). Incorporates an active Muffled Door Barrier Gate that rejects hallway sound through walls and doors by verifying high-frequency formant presence ($\ge 500\text{Hz}$). Confidence is hard-capped at $\le 28\%$ if muffled attenuation is detected.
+* **Layer 3: Harmonic Beacon Chime (Fallback):** Plays a 400ms chord (1850Hz, 2450Hz, 3100Hz) at second 20.0 with relative SNR $\ge 5.0\text{dB}$ and absolute power gate $\ge -70.0\text{dB}$ to resolve dead-silent rooms.
+* **Zero Audio Retention:** Microphones activate strictly for 3 seconds per checkpoint. Audio processing runs locally in volatile memory; raw audio is never recorded, stored, or transmitted to the network.
 
-* **Lecturer Dashboard (Left)**: Unified session PIN, timer countdown, live acoustic spectrum monitor, real-time verified roster, live poll launcher (`Chart.js`), Q&A moderation queue, silent pace meter, and 1-click Excel/CSV export.
-* **Student Mobile PWA (Right)**: On-demand Web Push wake-up, circular 3-second acoustic verification countdown, Q&A submission/upvoting tab with anonymous toggle, and live poll modal overlays.
+### Pillar 2: Real-Time Classroom Engagement
+* **Prioritized Q&A Backchannel:** Students submit questions publicly or anonymously. Cryptographic token validation guarantees single-vote peer upvoting, dynamically surfacing critical student difficulties to the instructor console.
+* **In-Situ Micro-Polls & Word Clouds:** Instructors launch 30-second comprehension checks. Results render instantly via Chart.js on the main display, alongside live frequency-weighted word clouds.
+* **Silent Lecture Pace Meter:** A 3-state sentiment gauge (Too Fast, Good Pace, Confused) aggregated over a 5-minute rolling exponential decay window. Feedback is visible strictly to the lecturer, eliminating peer intimidation.
+
+### Pillar 3: Post-Session Multimodal Summarizer
+* **Pedagogical Video Synthesis:** Utilizes the Google Gemini Multimodal API to analyze 3-5 minute lecture recordings synchronized against timeline student questions.
+* **Standardized 5-Field Report:**
+  1. **TL;DR:** Cohort announcement summary ready for email dispatch.
+  2. **Smart Chapters:** Timestamped topic transitions.
+  3. **Confusion Hotspots:** Correlation between complex lecture segments and student question spikes.
+  4. **Action Items:** Specific follow-ups and code examples to address unresolved student queries.
+  5. **Extracted Glossary:** Essential technical terms introduced during the session.
 
 ---
 
-## 3. Unified Platform Architecture & Vision
+## 3. Technology Stack
 
-| Pillar | Focus | Target Phase |
-| :--- | :--- | :---: |
-| **01. Autonomous Acoustic Attendance** | Ambient room fingerprinting + Web Push + instant spreadsheet export. | **Active (Unified Suite)** |
-| **02. Real-Time Q&A & Backchannel** | Live student questions, deduplicated upvoting, anonymous masking, and persistent forum. | **Active (Unified Suite)** |
-| **03. In-Situ Micro-Polls & Silent Pace** | Rapid 30s comprehension checks with live animated charts (`Chart.js`), word clouds, and 5-min decay pace gauge. | **Active (Unified Suite)** |
-| **04. ML Video Summarizer** | Automatic chaptering & topic extraction from Zoom/Meet recordings. | Phase 3 (Stub) |
-| **05. LLM Homework Review** | Rubric-based code & essay feedback with cohort benchmarking. | Phase 3 (Stub) |
+| Layer | Technology | Function |
+| :--- | :--- | :--- |
+| **Frontend Clients** | Vanilla HTML5, Modern CSS, ES6 JavaScript | Zero-framework, lightweight client interfaces for desktop and mobile. |
+| **Mobile Architecture** | Progressive Web App (PWA) | Standalone display mode with iOS installation guidance and Web Push support. |
+| **Realtime Transport** | Socket.io (WebSocket / HTTPS) | Sub-100ms bidirectional event streaming, room multiplexing, and state broadcast. |
+| **Digital Signal Processing** | HTML5 Web Audio API | Client-side 512-bin FFT computation and frequency extraction (`echoCancellation: false`). |
+| **Backend Core** | Node.js (v18+) | Event coordinator, 25-second rolling buffer manager, and acoustic validation engine. |
+| **Post-Session AI** | Google Gemini Multimodal API (`@google/genai`) | Automated video and Q&A synthesis via `gemini-3.5-flash-lite`. |
+| **Persistence** | SQLite3 & IndexedDB | Server-side lecture history archive and client-side offline store-and-forward queue. |
+| **Data Reporting** | SheetJS (xlsx) | Client-side generation of audit-compliant `.xlsx` and `.csv` gradebook spreadsheets. |
 
 ---
 
 ## 4. Documentation Index
 
-All formal engineering specifications (IEEE 830 compliant) are maintained in the [`docs/`](./docs) folder:
+Detailed engineering documentation structured in accordance with IEEE 830 standards is available in the `docs/` directory:
 
-* 📄 [**Software Requirements Specification (SRS.md)**](./docs/SRS.md): Functional requirements (FR-01 to FR-14), non-functional constraints, and edge cases.
-* 📄 [**Statement of Work (SOW.md)**](./docs/SOW.md): Project objective, unified scope boundaries, deliverables, and risk management.
-* 📄 [**Architecture & Low-Level Design (ARCHITECTURE.md)**](./docs/ARCHITECTURE.md): Component topology, class diagrams, sequence diagrams, and JSON payload schemas.
-* 📄 [**Use Cases & Client Stories (USE_CASES.md)**](./docs/USE_CASES.md): User stories, unified student experience flow, and use case matrix (UC-01 to UC-15).
-* 📄 [**Testing Strategy & Quality Assurance (TESTING_STRATEGY.md)**](./docs/TESTING_STRATEGY.md): Requirement traceability matrix, unit test specifications, and acoustic test vectors.
-* 📄 [**Technical Survey (TECH_SURVEY.md)**](./docs/TECH_SURVEY.md): Empirical feasibility studies, DSP benchmarks, and platform constraints.
-
----
-
-## 5. Live In-Class Demo Plan (10 Minutes)
-
-1. **Min 0–2 (Unified Setup)**: Lecturer launches session on projector (single PIN: `4821`, automated scheduler armed).
-2. **Min 2–4 (Onboarding & Icebreaker)**: Students scan QR/PIN into PWA; lecturer triggers dynamic Word Cloud ("Describe Concurrency in 1 word") $\rightarrow$ animated keyword cloud displays live on projector.
-3. **Min 4–6 (Acoustic Checkpoint)**: Checkpoint fires (25s window) $\rightarrow$ In-room student taps "Verify", captures 3s speech envelope slice, and passes Stage 1 verification ($r \ge 0.60$, mic closes immediately). Remote / unverified spoof attempt without classroom sound is rejected ($r \le 0.25$).
-4. **Min 6–8 (Micro-Poll & Anonymous Q&A)**: Lecturer launches 30s comprehension poll $\rightarrow$ students vote on mobile $\rightarrow$ live animated `Chart.js` bar chart renders on projector. Student posts anonymous question $\rightarrow$ peers upvote to #1 rank.
-5. **Min 8–10 (Silent Pace & Gradebook Export)**: Student taps pace feedback $\rightarrow$ lecturer discreet gauge updates. Lecturer clicks "Export XLSX" $\rightarrow$ complete attendance and engagement audit log downloaded.
+* [Software Requirements Specification (SRS.md)](./docs/SRS.md): Comprehensive functional requirements (FR-01 through FR-16), non-functional constraints, and edge-case handling.
+* [System Architecture & Low-Level Design (ARCHITECTURE.md)](./docs/ARCHITECTURE.md): Component topology, acoustic pipeline data flow, class diagrams, sequence flows, and payload definitions.
+* [Use Cases & User Journeys (USE_CASES.md)](./docs/USE_CASES.md): Action-oriented, step-by-step user interaction scenarios (UC-01 through UC-16).
+* [Statement of Work (SOW.md)](./docs/SOW.md): Project objectives, scope boundaries, contractual deliverables, risk management, and milestone roadmap.
+* [Testing Strategy & QA (TESTING_STRATEGY.md)](./docs/TESTING_STRATEGY.md): Requirement traceability matrix, unit test suites (43 passing automated tests), and acoustic validation vectors.
+* [Technical Survey & Feasibility (TECH_SURVEY.md)](./docs/TECH_SURVEY.md): Experimental DSP benchmarks, ambient noise evaluations, and hardware compatibility assessments.
 
 ---
 
-## 6. Quick Start & Execution
+## 5. Live Demonstration Protocol (10-Minute Walkthrough)
 
+1. **Minute 00-02 (Session Initialization):** Lecturer launches session on host projector. System assigns 4-digit PIN (`4996`), initializes room WebSocket namespace, and arms the automated checkpoint scheduler.
+2. **Minute 02-04 (Student Onboarding & Icebreaker):** Students scan the room QR code into their mobile PWA. The lecturer triggers an open word cloud prompt ("Define Concurrency in one keyword"); real-time keyword aggregations render live on the display.
+3. **Minute 04-06 (Acoustic Verification):** System fires an automated 25-second checkpoint window. In-room students tap "Verify", capturing a 3-second audio slice. The engine validates Layer 1 speech cadence ($r \ge 0.60$) or Layer 2 room baseline ($\ge 60\%$), shutting down the microphone immediately. A remote or hallway student behind a closed door is rejected by the Muffled Barrier Gate ($\le 28\%$).
+4. **Minute 06-08 (In-Situ Poll & Anonymous Q&A):** Lecturer triggers a 30-second comprehension poll. Student votes populate an animated Chart.js distribution on the main screen. Concurrently, a student posts an anonymous question that peers upvote to the top of the moderation queue.
+5. **Minute 08-10 (Pace Feedback & Roster Export):** Students signal lecture pacing anonymously. The lecturer reviews the discreet gauge, concludes the lecture, and downloads the complete audit-verified gradebook spreadsheet via 1-click Excel export.
+
+---
+
+## 6. Quick Start & Local Execution
+
+### Prerequisites
+* Node.js v18.0.0 or higher
+* Modern web browser (Chrome, Safari, Edge, Firefox)
+
+### Installation & Launch
 ```bash
-# 1. Install dependencies
+# 1. Install project dependencies
 npm install
 
-# 2. Run unit tests (21/21 passing)
+# 2. Execute automated test suite (43/43 tests must pass)
 npm test
 
-# 3. Start local server
+# 3. Start local development server
 npm start
 ```
 
-### Application URLs
-* **Unified Live Demo View (Split Screen):** `http://localhost:3000/demo.html`
-* **Lecturer Interface:** `http://localhost:3000/lecturer.html`
+### Access Endpoints
+* **Lecturer Cockpit:** `http://localhost:3000/lecturer.html`
 * **Student Mobile PWA:** `http://localhost:3000/student.html`
+* **Split Demonstration Workspace:** `http://localhost:3000/demo.html`

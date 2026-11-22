@@ -195,12 +195,29 @@ async function generateLectureSummary(filePath, mimeType, questionsArray, sessio
     }
 
     // Step C: Call Gemini model with the uploaded file and strict System Prompt
-    const systemInstruction = "You are an academic assistant. Analyze the lecture video AND the provided JSON of student questions. Output STRICT JSON with 'chapters', 'executiveSummary', and 'unansweredQuestions'. Use the relative timestamps in the JSON to understand the context of when the question was asked during the video.";
+    const systemInstruction = "You are an expert academic assistant. Analyze the lecture recording AND the provided JSON of student questions. Output STRICT JSON conforming to the requested schema. Cross-reference student questions with the video timeline using their relative timestamps.";
 
-    const promptText = `Student Questions Log (with relative video timestamps):\n${JSON.stringify(processedQuestions, null, 2)}\n\nAnalyze the lecture recording alongside the questions. Output strict JSON with:
-1. "chapters": Array of objects with "timestamp" (MM:SS) and "title".
-2. "executiveSummary": Concise TL;DR summary of the lecture contents.
-3. "unansweredQuestions": Array of objects with "questionId" and "insight" describing what the student asked, at what timestamp, and whether/how the lecturer addressed or skipped it.`;
+    const promptText = `Student Questions Log (with relative video timestamps):\n${JSON.stringify(processedQuestions, null, 2)}\n\nAnalyze the lecture recording alongside the questions log. Output strict JSON with the following exact structure:
+{
+  "tl_dr": "A 2-3 sentence summary intended for a student announcement email.",
+  "smart_chapters": [
+    { "timestamp": "MM:SS", "topic": "Topic Name" }
+  ],
+  "confusion_hotspots": [
+    {
+      "time_range": "MM:SS - MM:SS",
+      "issue": "Description of concept students struggled with, evidenced by video context and Q&A questions."
+    }
+  ],
+  "action_items": [
+    "Concrete follow-up action for the lecturer or teaching staff",
+    "Specific question or topic requiring follow-up"
+  ],
+  "extracted_glossary": [
+    "KeyTerm1",
+    "KeyTerm2"
+  ]
+}`;
 
     const filePart = {
       fileData: {
@@ -271,10 +288,34 @@ async function generateLectureSummary(filePath, mimeType, questionsArray, sessio
       parsedResult = JSON.parse(cleanJson);
     }
 
+    const rawChapters = Array.isArray(parsedResult.smart_chapters)
+      ? parsedResult.smart_chapters
+      : (Array.isArray(parsedResult.chapters) ? parsedResult.chapters.map(c => ({ timestamp: c.timestamp, topic: c.topic || c.title })) : []);
+
+    const rawHotspots = Array.isArray(parsedResult.confusion_hotspots)
+      ? parsedResult.confusion_hotspots
+      : (Array.isArray(parsedResult.unansweredQuestions) ? parsedResult.unansweredQuestions.map(u => ({ time_range: 'During lecture', issue: u.insight || u.issue || 'Student question discussed' })) : []);
+
+    const rawActions = Array.isArray(parsedResult.action_items)
+      ? parsedResult.action_items
+      : [];
+
+    const rawGlossary = Array.isArray(parsedResult.extracted_glossary)
+      ? parsedResult.extracted_glossary
+      : [];
+
+    const tlDrSummary = String(parsedResult.tl_dr || parsedResult.executiveSummary || '');
+
     return {
-      chapters: Array.isArray(parsedResult.chapters) ? parsedResult.chapters : [],
-      executiveSummary: String(parsedResult.executiveSummary || ''),
-      unansweredQuestions: Array.isArray(parsedResult.unansweredQuestions) ? parsedResult.unansweredQuestions : []
+      tl_dr: tlDrSummary,
+      smart_chapters: rawChapters,
+      confusion_hotspots: rawHotspots,
+      action_items: rawActions,
+      extracted_glossary: rawGlossary,
+      // Backward compatibility aliases:
+      chapters: rawChapters.map(c => ({ timestamp: c.timestamp, title: c.topic })),
+      executiveSummary: tlDrSummary,
+      unansweredQuestions: rawHotspots.map((h, i) => ({ questionId: `ref_${i + 1}`, insight: `${h.time_range}: ${h.issue}` }))
     };
   } finally {
     // Step D: Clean up/delete the file from the Gemini File API after generation

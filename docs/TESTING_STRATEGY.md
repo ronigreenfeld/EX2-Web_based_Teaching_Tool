@@ -21,18 +21,31 @@
 | **FR-12** | In-Situ Micro-Poll & Distribution | `PollEngine` | `PollEngineTest` |
 | **FR-13** | Dynamic Word Cloud Engine | `PollEngine` | `WordCloudTest` |
 | **FR-14** | Silent Pace Meter (5-Min Decay) | `PaceMeter` | `PaceMeterTest` |
+| **FR-15** | ML Video & Q&A Lecture Summarizer | `MLVideoSummarizer` | `MLVideoSummarizerTest` |
 
 ---
 
-## 2. Class-Level Unit Testing Specifications
+## 2. Class-Level Unit Testing Specifications (43 Automated Tests)
 
-### `AcousticComparatorTest`
+### `AcousticComparatorTest` (12 Tests)
 * **TC-AC-01 (In-Room Match)**: Identical vectors $\rightarrow$ $\text{Sim} \ge 0.95$, $\text{POR} \ge 80\%$ $\rightarrow$ `isVerified = TRUE`.
 * **TC-AC-02 (Remote / Bedroom Ambient Mismatch)**: Uncorrelated domestic room noise vs. classroom acoustics $\rightarrow$ $\text{Sim} \le 0.40$ $\rightarrow$ `isVerified = FALSE`.
-* **TC-AC-03 (WhatsApp Call Rejection)**: Audio forwarded over VoIP call (Opus compression + noise suppression) $\rightarrow$ $\text{Sim} \le 0.42$ $\rightarrow$ `isVerified = FALSE`.
-* **TC-AC-04 (Hardware Variance & Gain Invariance)**: Compares **Normalized Frequencies (Peak Locations)** rather than absolute sound amplitudes (gain). Budget Android mic vs. MacBook mic $\rightarrow$ within $\pm 120\text{Hz}$ tolerance for multipath room reverberation $\rightarrow$ `isVerified = TRUE`.
-* **TC-AC-05 (Cross-Device Sample Rate Alignment)**: Host recording at 48,000Hz (Windows PC) vs. Student recording at 44,100Hz (Mobile device) with matching physical acoustic peaks $\rightarrow$ Physical frequency band resampling ($100\text{Hz}$–$3000\text{Hz}$) yields $\text{Sim} \ge 0.75$, $\text{POR} = 100\%$, $\text{Confidence} \ge 75\%$ $\rightarrow$ `isVerified = TRUE`.
-* **TC-AC-06 (Muffled Audio Barrier Gate)**: Attenuated sound with low-frequency leakage ($<450\text{Hz}$) and absent in-room mid-high resonance ($500\text{Hz}$–$2200\text{Hz}$) $\rightarrow$ Dual-band correlation caps score at $\le 28\%$ $\rightarrow$ `isVerified = FALSE`.
+* **TC-AC-03 (Hardware Variance & Frequency Tolerance)**: Compares normalized frequencies within $\pm 120\text{Hz}$ tolerance for multipath room reverberation $\rightarrow$ `isVerified = TRUE`.
+* **TC-AC-04 (Cross-Device Sample Rate Alignment)**: Host recording at 48,000Hz (PC) vs. Student recording at 44,100Hz (Mobile) $\rightarrow$ Physical frequency band resampling (150Hz–2200Hz in 50Hz increments) yields $\text{Sim} \ge 0.75$, $\text{Confidence} \ge 75\%$ $\rightarrow$ `isVerified = TRUE`.
+* **TC-AC-05 (Closed Door / Quiet Noise Gate)**: Exterior closed door audio $\rightarrow$ Confidence $< 30\%$ $\rightarrow$ `isVerified = FALSE`.
+* **TC-AC-06 (Heavy Exterior Door Bass Leakage)**: Attenuated sound with low-frequency leakage ($<450\text{Hz}$) but absent in-room mid-high resonance ($\ge 500\text{Hz}$) $\rightarrow$ Muffled Barrier Gate caps confidence at $\le 28\%$ $\rightarrow$ `isVerified = FALSE`.
+* **TC-AC-WF-01 (Scale Invariance)**: 10x amplitude difference due to microphone gain $\rightarrow$ Z-score normalization yields correlation $r \approx 1.0$.
+* **TC-AC-WF-02 (Network Lag Tolerance)**: 2 frames shift (100ms) passes $r \ge 0.60$.
+* **TC-AC-WF-03 (Mobile & iOS Buffer Latency)**: 5 frames shift (250ms) passes with $\text{maxLag}=8$ frames ($\pm 400\text{ms}$).
+* **TC-AC-WF-04 (Uncorrelated Noise Rejection)**: Random hallway noise rejected ($r < 0.30$).
+* **TC-AC-WF-05 (Chord Local SNR & Power Detection)**: Harmonic chord peaks with $+9\text{dB}$ SNR pass; flat/muffled signals rejected.
+* **TC-AC-WF-06 (End-to-End Waterfall Transition)**: Early exit on Layer 1 speech match; automatic promotion to Layer 2/3 on silence.
+
+### `MLVideoSummarizerTest` (4 Tests)
+* **TC-VS-01 (Relative Timestamp Conversion)**: `formatRelativeTime` converts absolute timestamps to MM:SS, clamping negative offsets to 00:00.
+* **TC-VS-02 (Question Timeline Injection)**: `prepareQuestionsForPrompt` formats student questions with relative MM:SS times and author masking.
+* **TC-VS-03 (Gemini 3.5 Flash-Lite 5-Field Generation & File Cleanup)**: Verifies file upload Part formatting, querying Gemini with dynamic model resolution, parsing 5-part schema (`tl_dr`, `smart_chapters`, `confusion_hotspots`, `action_items`, `extracted_glossary`), and automated remote file deletion.
+* **TC-VS-04 (API Key Error Handling)**: Rejects gracefully with clear error when `GEMINI_API_KEY` is missing.
 
 ### `RollingBufferManagerTest`
 * **TC-RBM-01 (Capacity Limit)**: 60 sequential 1s slices ingested into 45s buffer $\rightarrow$ oldest 15 slices evicted (FIFO).

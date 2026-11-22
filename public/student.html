@@ -3,46 +3,48 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>EduFlow - Student Attendance</title>
+  <title>EduFlow - Student Attendance & Engagement</title>
   <link rel="stylesheet" href="css/style.css">
   <link rel="manifest" href="manifest.json">
-  <meta name="theme-color" content="#faf7f2">
+  <meta name="theme-color" content="#1e293b">
+  <!-- Standard Icons for Clean Navigation (Font Awesome 6) -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <!-- Socket.io -->
   <script src="/socket.io/socket.io.js"></script>
 </head>
-<body style="background: var(--bg-primary);">
+<body class="student-body">
 
   <!-- iOS PWA Installation Gate Modal -->
-  <div id="iosInstallGateModal" style="display: none; position: fixed; inset: 0; background: rgba(28, 25, 23, 0.45); backdrop-filter: blur(8px); z-index: 1000; flex-direction: column; align-items: center; justify-content: center; padding: 2rem; text-align: center;">
-    <div class="glass-card" style="max-width: 360px; border-color: var(--accent-emerald); box-shadow: var(--shadow-elevated);">
-      <div style="font-size: 3rem; margin-bottom: 0.8rem;">📲</div>
-      <h2 class="text-emerald" style="font-size: 1.4rem; margin-bottom: 0.6rem;">Add to Home Screen</h2>
-      <p class="text-muted" style="font-size: 0.9rem; margin-bottom: 1.2rem; line-height: 1.5;">
+  <div id="iosInstallGateModal" style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.7); backdrop-filter: blur(8px); z-index: 1000; flex-direction: column; align-items: center; justify-content: center; padding: 1.5rem; text-align: center;">
+    <div class="student-card" style="max-width: 380px; border-color: #0d9488; box-shadow: var(--shadow-elevated); margin: auto;">
+      <div style="font-size: 2.8rem; margin-bottom: 0.6rem;">📲</div>
+      <h2 style="font-size: 1.3rem; margin-bottom: 0.5rem; color: #0d9488;">Add to Home Screen</h2>
+      <p style="font-size: 0.88rem; color: #64748b; margin-bottom: 1.1rem; line-height: 1.5;">
         To enable on-demand background attendance alerts on your iPhone:
       </p>
-      <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); padding: 1rem; border-radius: var(--radius-sm); text-align: left; font-size: 0.85rem; margin-bottom: 1.2rem; color: var(--text-main);">
+      <div style="background: #f1f5f9; border: 1px solid #e2e8f0; padding: 1rem; border-radius: 8px; text-align: left; font-size: 0.85rem; margin-bottom: 1.2rem; color: #334155;">
         <p style="margin-bottom: 0.5rem;">1. Tap the <strong>Share</strong> button (⬆️) in Safari.</p>
-        <p>2. Scroll down and select <strong>'Add to Home Screen'</strong> (➕).</p>
+        <p style="margin: 0;">2. Scroll down and select <strong>'Add to Home Screen'</strong> (➕).</p>
       </div>
-      <button id="gateBypassBtn" class="btn btn-outline" style="width: 100%; font-size: 0.85rem;">
+      <button id="gateBypassBtn" type="button" class="btn-student-outline" style="width: 100%; font-size: 0.88rem;">
         Continue in Browser (Demo Mode)
       </button>
     </div>
   </div>
 
   <!-- Student Live Poll / Quiz Modal Overlay -->
-  <div id="studentPollModal" style="display: none; position: fixed; inset: 0; background: rgba(28, 25, 23, 0.7); backdrop-filter: blur(8px); z-index: 1000; flex-direction: column; align-items: flex-start; justify-content: center; padding: 1.2rem 1rem; overflow-y: auto;">
-    <div class="glass-card" style="width: 100%; max-width: 380px; max-height: calc(100vh - 2.4rem); overflow-y: auto; border-color: var(--accent-cyan); box-shadow: var(--shadow-elevated); padding: 1.5rem; text-align: center; background: var(--bg-primary); margin: auto; position: relative;">
-      <button id="dismissStudentPollModalBtn" type="button" class="btn btn-outline" style="position: absolute; top: 0.75rem; right: 0.75rem; padding: 0.15rem 0.45rem; font-size: 0.75rem; line-height: 1;" title="Close modal">✕</button>
+  <div id="studentPollModal" style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.75); backdrop-filter: blur(8px); z-index: 1000; flex-direction: column; align-items: flex-start; justify-content: center; padding: 1.2rem 1rem; overflow-y: auto;">
+    <div class="student-card" style="width: 100%; max-width: 400px; max-height: calc(100vh - 2.4rem); overflow-y: auto; border-color: #0284c7; box-shadow: var(--shadow-elevated); padding: 1.5rem; text-align: center; margin: auto; position: relative;">
+      <button id="dismissStudentPollModalBtn" type="button" class="btn-student-outline" style="position: absolute; top: 0.75rem; right: 0.75rem; width: auto; padding: 0.2rem 0.55rem; font-size: 0.8rem; line-height: 1;" title="Close modal">✕</button>
       
       <!-- Poll Header -->
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.8rem;">
-        <span class="badge-status badge-present" style="font-size: 0.72rem; padding: 0.2rem 0.5rem;" id="studentPollTypeBadge">📊 In-Situ Poll</span>
-        <div style="font-family: var(--font-mono); font-weight: 800; font-size: 1.1rem; color: var(--accent-red);" id="studentPollCountdown">⏱️ 30s</div>
+        <span class="badge-status badge-present" style="font-size: 0.72rem; padding: 0.2rem 0.5rem; background: rgba(13, 148, 136, 0.15); color: #0d9488; border: 1px solid rgba(13, 148, 136, 0.3);" id="studentPollTypeBadge">📊 In-Situ Poll</span>
+        <div style="font-family: var(--font-mono); font-weight: 800; font-size: 1.1rem; color: #dc2626;" id="studentPollCountdown">⏱️ 30s</div>
       </div>
 
       <!-- Question Text -->
-      <h3 id="studentPollQuestionText" style="font-size: 1.1rem; font-weight: 700; color: var(--text-main); line-height: 1.4; margin-bottom: 1.2rem; text-align: left;">
+      <h3 id="studentPollQuestionText" style="font-size: 1.05rem; font-weight: 700; color: #1e293b; line-height: 1.45; margin-bottom: 1.2rem; text-align: left;">
         Question text loading...
       </h3>
 
@@ -54,20 +56,20 @@
       <!-- Word Cloud Input Container (for Word Cloud mode) -->
       <div id="studentPollWordInputContainer" style="display: none; margin-bottom: 0.8rem;">
         <input type="text" id="studentPollWordInput" class="form-input" placeholder="Type one word (max 20 chars)..." maxlength="20" style="text-align: center; font-size: 1.05rem; font-weight: 700; padding: 0.6rem;">
-        <button id="studentPollWordSubmitBtn" type="button" class="btn btn-primary" style="width: 100%; margin-top: 0.6rem; padding: 0.65rem; font-weight: 700;">
+        <button id="studentPollWordSubmitBtn" type="button" class="btn-student-teal" style="width: 100%; margin-top: 0.6rem; padding: 0.65rem; font-weight: 700;">
           Submit Word ➔
         </button>
       </div>
 
       <!-- Locked Status -->
-      <div id="studentPollLockedBanner" style="display: none; background: var(--accent-emerald-light); border: 1px solid rgba(21, 128, 61, 0.3); border-radius: var(--radius-sm); padding: 0.75rem; font-size: 0.85rem; color: var(--accent-emerald); font-weight: 700; margin-top: 0.5rem;">
+      <div id="studentPollLockedBanner" style="display: none; background: #f0fdf4; border: 1px solid rgba(21, 128, 61, 0.3); border-radius: 8px; padding: 0.75rem; font-size: 0.85rem; color: #15803d; font-weight: 700; margin-top: 0.5rem;">
         ✓ Choice recorded! Watching results on classroom screen...
       </div>
 
       <!-- Result Banner (When closed) -->
-      <div id="studentPollResultBanner" style="display: none; margin-top: 0.8rem; border-top: 1px solid var(--border-color); padding-top: 0.8rem;">
-        <div id="studentPollResultText" style="font-size: 0.9rem; font-weight: 700; color: var(--text-main); margin-bottom: 0.5rem;"></div>
-        <button id="closeStudentPollModalBtn" type="button" class="btn btn-outline" style="width: 100%; padding: 0.45rem; font-size: 0.8rem;">
+      <div id="studentPollResultBanner" style="display: none; margin-top: 0.8rem; border-top: 1px solid #e2e8f0; padding-top: 0.8rem;">
+        <div id="studentPollResultText" style="font-size: 0.9rem; font-weight: 700; color: #1e293b; margin-bottom: 0.5rem;"></div>
+        <button id="closeStudentPollModalBtn" type="button" class="btn-student-outline" style="width: 100%; padding: 0.45rem; font-size: 0.82rem;">
           Close Poll View ➔
         </button>
       </div>
@@ -75,483 +77,635 @@
     </div>
   </div>
 
-  <!-- Mobile Clean Wrapper -->
-  <div class="mobile-wrapper">
+  <!-- Main Mobile App Shell Container -->
+  <div class="student-app-container">
 
-    <!-- Clean Header -->
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.2rem;">
-      <div style="display: flex; align-items: center; gap: 0.5rem;">
-        <span style="font-size: 1.3rem;">⚡</span>
-        <span style="font-family: var(--font-display); font-weight: 800; font-size: 1.15rem; color: var(--text-main);">EduFlow Student</span>
+    <!-- Top Application Header -->
+    <header class="student-header">
+      <div style="display: flex; justify-content: space-between; align-items: center;">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 1.25rem;">⚡</span>
+          <h1 style="color: #ffffff; margin: 0; font-size: 1.15rem; font-weight: 700;">EduFlow Student</h1>
+        </div>
+        <span id="connectionBadge" class="badge-status badge-present" style="font-size: 0.7rem; background: rgba(13, 148, 136, 0.2); color: #2dd4bf; border: 1px solid rgba(13, 148, 136, 0.4);">PWA Standby</span>
       </div>
-      <span id="connectionBadge" class="badge-status badge-present" style="font-size: 0.7rem;">PWA Standalone</span>
-    </div>
-
-    <!-- 1. Student Identification / Login Screen -->
-    <div id="studentLoginScreen" class="glass-card">
-      <div style="font-size: 2.2rem; margin-bottom: 0.4rem;">🎓</div>
-      <h2 style="font-size: 1.4rem; margin-bottom: 0.3rem;">Student Check-in</h2>
-      <p class="text-muted" style="font-size: 0.85rem; margin-bottom: 1.2rem;">
-        Enter your Student ID to access your semester schedule and lecture check-in
+      <p id="greeting-text" style="margin: 4px 0 0 0; font-size: 0.82rem; color: #94a3b8; text-align: left;">
+        Welcome, <span id="standbyStudentName">Student</span>
       </p>
+    </header>
 
-      <form id="studentLoginForm">
-        <div class="form-group">
-          <label class="form-label">Student ID</label>
-          <input type="text" id="loginStudentId" class="form-input" placeholder="e.g. 20102" required style="font-size: 1.25rem; font-weight: 700; color: var(--accent-cyan); letter-spacing: 0.05em;">
-        </div>
+    <!-- Main Content Area (Scrollable) -->
+    <div class="student-main-content">
 
-        <!-- Dynamic Auto-Detected Name Badge -->
-        <div id="autoDetectedNameBadge" style="display: none; background: var(--accent-emerald-light); border: 1px solid rgba(21, 128, 61, 0.25); border-radius: var(--radius-sm); padding: 0.6rem 0.8rem; margin-bottom: 0.8rem;">
-          <div style="font-size: 0.9rem; color: var(--accent-emerald); font-weight: 700;">👋 Welcome, <span id="autoDetectedNameText">Student</span>!</div>
-          <div class="text-subtle" style="font-size: 0.72rem; margin-top: 0.15rem;">Verified from university course catalog ✓</div>
-        </div>
+      <!-- 1. Student Identification / Login Screen -->
+      <div id="studentLoginScreen">
+        <div class="student-card" style="text-align: center; padding: 2rem 1.4rem;">
+          <div style="font-size: 2.5rem; margin-bottom: 0.5rem;">🎓</div>
+          <h2 style="font-size: 1.35rem; color: #1e293b; margin: 0 0 0.4rem 0;">Student Check-in</h2>
+          <p style="font-size: 0.85rem; color: #64748b; margin-bottom: 1.4rem; line-height: 1.45;">
+            Enter your Student ID to access your semester schedule and lecture check-in:
+          </p>
 
-        <button type="submit" id="loginSubmitBtn" class="btn btn-primary" style="width: 100%; padding: 0.85rem; font-size: 0.95rem;">
-          Continue to Schedule & Check-in ➔
-        </button>
+          <form id="studentLoginForm">
+            <div class="form-group" style="text-align: left; margin-bottom: 1rem;">
+              <label class="form-label" style="color: #334155; font-size: 0.82rem;">Student ID Number</label>
+              <input type="text" id="loginStudentId" class="form-input" placeholder="e.g. 20102" required style="font-size: 1.25rem; font-weight: 700; color: #0284c7; letter-spacing: 0.05em; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0.65rem 0.8rem; width: 100%;">
+            </div>
 
-        <!-- Demo Quick Select Chips -->
-        <div style="margin-top: 1.2rem; border-top: 1px solid var(--border-color); padding-top: 0.8rem;">
-          <span class="text-subtle" style="font-size: 0.75rem; display: block; margin-bottom: 0.4rem; font-weight: 600;">Demo Quick Select (Click to fill & log in):</span>
-          <div style="display: flex; flex-wrap: wrap; gap: 0.4rem;">
-            <button type="button" class="btn btn-outline demo-chip" data-id="20102" style="font-size: 0.75rem; padding: 0.3rem 0.6rem;">20102 (Liam - CS101, EE302)</button>
-            <button type="button" class="btn btn-outline demo-chip" data-id="20101" style="font-size: 0.75rem; padding: 0.3rem 0.6rem;">20101 (Emily - CS101, MATH201)</button>
-            <button type="button" class="btn btn-outline demo-chip" data-id="20103" style="font-size: 0.75rem; padding: 0.3rem 0.6rem;">20103 (Noa - CS101)</button>
-          </div>
-        </div>
-      </form>
-    </div>
+            <!-- Dynamic Auto-Detected Name Badge -->
+            <div id="autoDetectedNameBadge" style="display: none; background: #f0fdf4; border: 1px solid rgba(21, 128, 61, 0.25); border-radius: 8px; padding: 0.6rem 0.8rem; margin-bottom: 1rem; text-align: left;">
+              <div style="font-size: 0.88rem; color: #15803d; font-weight: 700;">👋 Welcome, <span id="autoDetectedNameText">Student</span>!</div>
+              <div style="font-size: 0.72rem; color: #64748b; margin-top: 0.15rem;">Verified from university catalog ✓</div>
+            </div>
 
-    <!-- 2. Student Hub Screen (PIN Check-in or Choose from My Courses) -->
-    <div id="studentHubScreen" class="glass-card" style="display: none;">
-      <!-- Profile Header Pill -->
-      <div style="background: var(--accent-cyan-light); border: 1px solid rgba(2, 132, 199, 0.25); border-radius: 10px; padding: 0.8rem 1rem; margin-bottom: 1rem; display: flex; justify-content: space-between; align-items: center;">
-        <div>
-          <div style="font-size: 0.95rem; font-weight: 700; color: var(--text-main);">👋 <span id="hubStudentName">Student</span></div>
-          <div class="text-subtle" style="font-size: 0.75rem;">ID: <code id="hubStudentId" class="text-cyan" style="font-family: var(--font-mono); font-weight: 700;">-----</code> • Identified 🔒</div>
-        </div>
-        <button id="switchStudentBtn" type="button" class="btn btn-outline" style="padding: 0.3rem 0.65rem; font-size: 0.75rem;">
-          Switch Student
-        </button>
-      </div>
-
-      <!-- Demo Quick Switch Chips on Hub -->
-      <div style="margin-bottom: 1.1rem; padding: 0.5rem 0.8rem; background: var(--bg-secondary); border: 1px dashed var(--border-color); border-radius: var(--radius-sm); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.4rem;">
-        <span class="text-subtle" style="font-size: 0.75rem; font-weight: 600;">Demo Switch Student:</span>
-        <div style="display: flex; gap: 0.35rem; flex-wrap: wrap;">
-          <button type="button" class="btn btn-outline demo-chip" data-id="20102" style="font-size: 0.72rem; padding: 0.2rem 0.5rem;">20102 (Liam)</button>
-          <button type="button" class="btn btn-outline demo-chip" data-id="20101" style="font-size: 0.72rem; padding: 0.2rem 0.5rem;">20101 (Emily)</button>
-          <button type="button" class="btn btn-outline demo-chip" data-id="20103" style="font-size: 0.72rem; padding: 0.2rem 0.5rem;">20103 (Noa)</button>
-        </div>
-      </div>
-
-      <!-- Option 1: Enter Lecture PIN -->
-      <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 1.2rem; margin-bottom: 1.3rem;">
-        <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.3rem;">
-          <span style="font-size: 1.2rem;">🔑</span>
-          <h3 style="font-size: 1.05rem; font-weight: 700; margin: 0; color: var(--text-main);">Enter Lecture PIN</h3>
-        </div>
-        <p class="text-muted" style="font-size: 0.8rem; margin-bottom: 0.8rem;">
-          Type the 4-digit PIN projected on the classroom board:
-        </p>
-
-        <form id="pinJoinForm">
-          <div class="form-group" style="margin-bottom: 0.6rem;">
-            <input type="number" id="inputPin" class="form-input" placeholder="----" required style="font-size: 1.8rem; letter-spacing: 0.2em; text-align: center; font-weight: 800; color: var(--accent-emerald); font-family: var(--font-mono);">
-          </div>
-
-          <!-- Inline Error Banner for Invalid PIN -->
-          <div id="pinErrorMessage" style="display: none; background: var(--accent-red-light); border: 1px solid rgba(220, 38, 38, 0.3); border-radius: var(--radius-sm); padding: 0.6rem 0.8rem; margin-bottom: 0.8rem; font-size: 0.82rem; color: var(--accent-red);">
-            ❌ Invalid or inactive lecture PIN. Please verify the code on the screen and try again.
-          </div>
-
-          <button type="submit" id="joinByPinBtn" class="btn btn-primary" style="width: 100%; padding: 0.75rem; font-size: 0.95rem; font-weight: 700;">
-            Connect to Lecture ➔
-          </button>
-        </form>
-      </div>
-
-      <!-- Option 2: My Enrolled Courses List -->
-      <div>
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.6rem;">
-          <div style="display: flex; align-items: center; gap: 0.4rem;">
-            <span style="font-size: 1.1rem;">📚</span>
-            <h3 style="font-size: 0.95rem; font-weight: 700; margin: 0; color: var(--accent-cyan);">My Enrolled Courses</h3>
-          </div>
-          <span class="text-subtle" style="font-size: 0.72rem; font-weight: 600;">Select active lecture</span>
-        </div>
-
-        <div id="studentCoursesList" style="display: flex; flex-direction: column; gap: 0.6rem;">
-          <!-- Dynamically populated with active/inactive courses -->
-        </div>
-      </div>
-    </div>
-
-    <!-- 2b. Student Course Portal Screen (24/7 Persistent Course Forum & Personal Attendance) -->
-    <div id="studentCoursePortalScreen" class="glass-card" style="display: none; padding: 1.25rem 1rem;">
-      <!-- Back to Courses Hub Navigation -->
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.9rem;">
-        <button id="portalBackBtn" type="button" class="btn btn-outline" style="padding: 0.35rem 0.75rem; font-size: 0.82rem; display: flex; align-items: center; gap: 0.4rem; cursor: pointer;">
-          ← Back to My Courses
-        </button>
-        <span class="badge-status badge-present" style="font-size: 0.7rem; padding: 0.2rem 0.5rem;">24/7 Portal</span>
-      </div>
-
-      <!-- Course Header -->
-      <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 1rem; margin-bottom: 1rem; text-align: left;">
-        <h2 id="portalCourseName" style="font-size: 1.2rem; font-weight: 800; color: var(--accent-cyan); margin: 0 0 0.25rem 0;">CS101 - Intro to Computer Science</h2>
-        <div id="portalCourseDetails" class="text-muted" style="font-size: 0.8rem; line-height: 1.5;">Prof. Alex R. • Room Auditorium 101 • Mondays 10:00 - 12:00</div>
-        
-        <!-- Live Session Available Banner (if live right now) -->
-        <div id="portalLiveSessionBanner" style="display: none; margin-top: 0.75rem; background: var(--accent-emerald-light); border: 1px solid var(--accent-emerald); border-radius: 8px; padding: 0.6rem 0.8rem; justify-content: space-between; align-items: center;">
-          <div style="font-size: 0.82rem; color: var(--accent-emerald); font-weight: 700;">
-            ⚡ Live lecture in progress! <span id="portalLivePinLabel" style="font-family: var(--font-mono); font-weight: 800;">(PIN: ----)</span>
-          </div>
-          <button id="portalJoinLiveBtn" type="button" class="btn btn-primary" style="padding: 0.35rem 0.75rem; font-size: 0.78rem; font-weight: 700;">
-            Join Live Lecture ➔
-          </button>
-        </div>
-      </div>
-
-      <!-- Dual Portal Tabs: Forum vs. Personal Attendance -->
-      <div style="display: flex; gap: 0.4rem; margin-bottom: 1.2rem; background: var(--bg-secondary); padding: 0.3rem; border-radius: 10px; border: 1px solid var(--border-color);">
-        <button id="portalTabForumBtn" type="button" class="btn btn-primary" style="flex: 1; padding: 0.5rem; font-size: 0.85rem; font-weight: 700; border-radius: 8px; display: flex; align-items: center; justify-content: center; gap: 0.35rem; cursor: pointer;">
-          💬 Course Forum (24/7) <span id="portalForumBadge" class="badge-status badge-present" style="font-size: 0.65rem; padding: 0.1rem 0.4rem;">0</span>
-        </button>
-        <button id="portalTabAttendanceBtn" type="button" class="btn btn-outline" style="flex: 1; padding: 0.5rem; font-size: 0.85rem; font-weight: 700; border-radius: 8px; cursor: pointer;">
-          📊 My Attendance History
-        </button>
-      </div>
-
-      <!-- TAB 1: Course Forum (24/7 Asynchronous) -->
-      <div id="portalForumTabContent" style="text-align: left;">
-        <!-- Question Submission Card -->
-        <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 1rem; margin-bottom: 1.2rem;">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
-            <span style="font-size: 0.88rem; font-weight: 700; color: var(--accent-cyan);">💡 Ask a Question or Start a Discussion</span>
-            <span class="text-subtle" style="font-size: 0.7rem;">Available 24/7 to all course students</span>
-          </div>
-
-          <textarea id="portalQuestionInput" class="form-input" placeholder="Type a question for the course forum (e.g. Can someone explain the difference between QuickSort and MergeSort?)..." rows="3" style="width: 100%; resize: vertical; font-size: 0.85rem; margin-bottom: 0.6rem; padding: 0.6rem;"></textarea>
-
-          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
-            <label style="display: flex; align-items: center; gap: 0.45rem; font-size: 0.82rem; cursor: pointer; color: var(--text-main);">
-              <input type="checkbox" id="portalAnonCheckbox" style="cursor: pointer; width: 16px; height: 16px;">
-              <span>🔒 <strong>Post Anonymously</strong></span>
-            </label>
-            <button id="portalSubmitQuestionBtn" type="button" class="btn btn-primary" style="padding: 0.45rem 1rem; font-size: 0.85rem; font-weight: 700;">
-              Post to Course Forum ➔
+            <button type="submit" id="loginSubmitBtn" class="btn-student-teal" style="font-size: 0.95rem; padding: 0.75rem;">
+              Continue to Schedule & Check-in ➔
             </button>
-          </div>
-        </div>
 
-        <!-- Forum Feed Header -->
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.8rem;">
-          <h3 style="font-size: 0.95rem; margin: 0; color: var(--text-main);">
-            Course Discussions & Questions (<span id="portalForumCount">0</span>)
-          </h3>
-          <span class="text-subtle" style="font-size: 0.72rem;">Ranked by likes 👍 and replies</span>
-        </div>
-
-        <!-- Questions Feed Container -->
-        <div id="portalQuestionsList" style="display: flex; flex-direction: column; gap: 0.75rem;">
-          <div class="text-muted" style="text-align: center; padding: 1.5rem; font-size: 0.85rem;">
-            Loading course forum discussions... 🚀
-          </div>
-        </div>
-      </div>
-
-      <!-- TAB 2: Personal Attendance (Past Lessons History) -->
-      <div id="portalAttendanceTabContent" style="display: none; text-align: left;">
-        <!-- Student Info Header -->
-        <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.75rem 0.9rem; margin-bottom: 1rem; font-size: 0.82rem; display: flex; justify-content: space-between; align-items: center;">
-          <div>
-            <span>Attendance for: <strong id="portalStudentName" style="color: var(--text-main);">Student</strong></span>
-            <span class="text-subtle" style="margin-left: 0.3rem;">(ID: <code id="portalStudentId" class="text-cyan">-----</code>)</span>
-          </div>
-          <span class="badge-status badge-present" style="font-size: 0.68rem;">Private & Verified 🔒</span>
-        </div>
-
-        <!-- Attendance KPI Summary Cards Grid -->
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-bottom: 1.2rem;">
-          <!-- Overall Attendance Rate -->
-          <div style="grid-column: span 2; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.9rem 1rem; display: flex; justify-content: space-between; align-items: center;">
-            <div>
-              <div class="text-muted" style="font-size: 0.75rem; font-weight: 600; text-transform: uppercase;">Overall Course Attendance Rate</div>
-              <div style="font-size: 0.75rem; color: var(--text-subtle); margin-top: 0.2rem;">
-                Out of <span id="portalCompletedLessonsCount">0</span> completed lessons
+            <!-- Demo Quick Select Chips -->
+            <div style="margin-top: 1.5rem; border-top: 1px solid #e2e8f0; padding-top: 1rem; text-align: left;">
+              <span style="font-size: 0.75rem; display: block; margin-bottom: 0.5rem; font-weight: 600; color: #64748b;">Demo Quick Select (Click to test):</span>
+              <div style="display: flex; flex-direction: column; gap: 0.4rem;">
+                <button type="button" class="btn-student-outline demo-chip" data-id="20102" style="font-size: 0.78rem; padding: 0.4rem 0.6rem; justify-content: flex-start;">
+                  <i class="fa-solid fa-user" style="color: #0d9488;"></i> 20102 (Liam - CS101, EE302)
+                </button>
+                <button type="button" class="btn-student-outline demo-chip" data-id="20101" style="font-size: 0.78rem; padding: 0.4rem 0.6rem; justify-content: flex-start;">
+                  <i class="fa-solid fa-user" style="color: #0284c7;"></i> 20101 (Emily - CS101, MATH201)
+                </button>
+                <button type="button" class="btn-student-outline demo-chip" data-id="20103" style="font-size: 0.78rem; padding: 0.4rem 0.6rem; justify-content: flex-start;">
+                  <i class="fa-solid fa-user" style="color: #d97706;"></i> 20103 (Noa - CS101)
+                </button>
               </div>
             </div>
-            <div style="font-size: 1.9rem; font-weight: 800; font-family: var(--font-mono); color: var(--accent-emerald);" id="portalAttendanceRate">
-              --%
-            </div>
-          </div>
-
-          <!-- Present Count -->
-          <div style="background: var(--bg-secondary); border: 1px solid rgba(21, 128, 61, 0.25); border-radius: 10px; padding: 0.75rem; text-align: center;">
-            <div style="font-size: 1.4rem; font-weight: 800; font-family: var(--font-mono); color: var(--accent-emerald);" id="portalAttendedCount">0</div>
-            <div style="font-size: 0.75rem; color: var(--accent-emerald); font-weight: 600; margin-top: 0.15rem;">✓ Present</div>
-          </div>
-
-          <!-- Late Count -->
-          <div style="background: var(--bg-secondary); border: 1px solid rgba(234, 179, 8, 0.25); border-radius: 10px; padding: 0.75rem; text-align: center;">
-            <div style="font-size: 1.4rem; font-weight: 800; font-family: var(--font-mono); color: var(--accent-yellow);" id="portalLateCount">0</div>
-            <div style="font-size: 0.75rem; color: var(--accent-yellow); font-weight: 600; margin-top: 0.15rem;">⏰ Late</div>
-          </div>
-
-          <!-- Absent Count -->
-          <div style="grid-column: span 2; background: var(--bg-secondary); border: 1px solid rgba(220, 38, 38, 0.25); border-radius: 10px; padding: 0.75rem; text-align: center; display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 1.2rem;">
-            <div style="font-size: 0.8rem; color: var(--accent-red); font-weight: 600;">❌ Absent Lessons</div>
-            <div style="font-size: 1.4rem; font-weight: 800; font-family: var(--font-mono); color: var(--accent-red);" id="portalAbsentCount">0</div>
-          </div>
-        </div>
-
-        <!-- Lessons History List Header -->
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.6rem;">
-          <h3 style="font-size: 0.92rem; margin: 0; color: var(--text-main);">
-            Lesson-by-Lesson Attendance Record
-          </h3>
-          <span class="text-subtle" style="font-size: 0.7rem;">Semester Lessons Archive</span>
-        </div>
-
-        <!-- Lessons History List -->
-        <div id="portalLessonsList" style="display: flex; flex-direction: column; gap: 0.6rem;">
-          <!-- Dynamically populated lessons list -->
+          </form>
         </div>
       </div>
 
-    </div>
-
-    <!-- 3. Standby Screen (Calm, Minimal, Phone in Pocket & Live Q&A) -->
-    <div id="studentStandbyScreen" class="glass-card" style="display: none; padding: 1.5rem 1.2rem;">
-      <div style="background: var(--accent-emerald-light); border: 1px solid rgba(21, 128, 61, 0.25); border-radius: 12px; padding: 1rem; margin-bottom: 1rem; text-align: center;">
-        <div style="font-size: 2.2rem; margin-bottom: 0.2rem;">👋</div>
-        <h2 class="text-emerald" style="font-size: 1.3rem; margin-bottom: 0.2rem;">Welcome, <span id="standbyStudentName">Student</span>!</h2>
-        <p class="text-muted" style="font-size: 0.8rem; margin: 0;">Connected to lecture • Real-time session active</p>
-      </div>
-
-      <!-- Navigation Tabs: Attendance vs. Live Q&A -->
-      <div style="display: flex; gap: 0.4rem; margin-bottom: 1.2rem; background: var(--bg-secondary); padding: 0.3rem; border-radius: 10px; border: 1px solid var(--border-color);">
-        <button id="studentTabAttendanceBtn" type="button" class="btn btn-primary" style="flex: 1; padding: 0.5rem; font-size: 0.85rem; font-weight: 700; border-radius: 8px;">
-          📢 Attendance
-        </button>
-        <button id="studentTabQABtn" type="button" class="btn btn-outline" style="flex: 1; padding: 0.5rem; font-size: 0.85rem; font-weight: 700; border-radius: 8px; display: flex; align-items: center; justify-content: center; gap: 0.35rem;">
-          💬 Live Q&A <span id="studentQACountBadge" class="badge-status badge-present" style="font-size: 0.65rem; padding: 0.1rem 0.4rem;">0</span>
-        </button>
-      </div>
-      
-      <!-- TAB 1: Attendance & Status -->
-      <div id="studentAttendanceTabContent">
-        <!-- Detailed Course, Lesson, Room & Time Info -->
-        <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 0.9rem; margin-bottom: 1rem; text-align: left; font-size: 0.85rem;">
-          <div style="font-weight: 700; color: var(--accent-cyan); font-size: 0.95rem;" id="standbyCourseName">Loading Course...</div>
-          <div class="text-muted" style="margin-top: 0.25rem;" id="standbyLessonDetails">Loading details...</div>
-          <div class="text-subtle" style="font-size: 0.78rem; margin-top: 0.25rem;">PIN: <strong id="standbyPinDisplay" class="text-emerald" style="font-family: var(--font-mono); font-weight: 800;">----</strong></div>
-        </div>
-
-        <!-- Silent Pace & Comprehension Feedback (FR-14) -->
-        <div style="background: var(--bg-secondary); border: 1px solid rgba(2, 132, 199, 0.25); border-radius: 12px; padding: 0.85rem 1rem; margin-bottom: 1.2rem; text-align: left;">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
-            <span style="font-size: 0.85rem; font-weight: 700; color: var(--accent-cyan);">⚡ Lecture Pace (Silent Feedback)</span>
-            <span class="text-subtle" style="font-size: 0.7rem;">100% Anonymous 🔒</span>
-          </div>
-          <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.45rem;">
-            <button type="button" class="btn btn-outline student-pace-btn" data-sentiment="too_fast" style="padding: 0.5rem 0.3rem; font-size: 0.78rem; font-weight: 600; border-radius: 8px; display: flex; flex-direction: column; align-items: center; gap: 0.2rem; cursor: pointer;">
-              <span style="font-size: 1.15rem;">⚡</span>
-              <span>Too Fast</span>
-            </button>
-            <button type="button" class="btn btn-outline student-pace-btn" data-sentiment="good_pace" style="padding: 0.5rem 0.3rem; font-size: 0.78rem; font-weight: 600; border-radius: 8px; display: flex; flex-direction: column; align-items: center; gap: 0.2rem; cursor: pointer;">
-              <span style="font-size: 1.15rem;">👍</span>
-              <span>Great Pace</span>
-            </button>
-            <button type="button" class="btn btn-outline student-pace-btn" data-sentiment="confused" style="padding: 0.5rem 0.3rem; font-size: 0.78rem; font-weight: 600; border-radius: 8px; display: flex; flex-direction: column; align-items: center; gap: 0.2rem; cursor: pointer;">
-              <span style="font-size: 1.15rem;">🤔</span>
-              <span>Confused</span>
-            </button>
-          </div>
-          <div id="studentPaceFeedbackToast" style="display: none; font-size: 0.72rem; color: var(--accent-emerald); font-weight: 700; text-align: center; margin-top: 0.45rem;">
-            ✓ Feedback sent anonymously to lecturer
-          </div>
-        </div>
-
-        <!-- Classroom Microphone Status Banner (Pre-check for attendance) -->
-        <div id="micStatusBanner" style="background: var(--bg-secondary); border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 12px; padding: 0.9rem 1rem; margin-bottom: 1.2rem; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 0.8rem;">
+      <!-- 2. Student Hub Screen (PIN Check-in or Choose from My Courses) -->
+      <div id="studentHubScreen" style="display: none;">
+        <!-- Profile Header Pill -->
+        <div class="student-card" style="background: #f0f9ff; border: 1px solid rgba(2, 132, 199, 0.25); display: flex; justify-content: space-between; align-items: center; padding: 0.85rem 1rem;">
           <div>
-            <div style="font-size: 0.88rem; font-weight: 700; color: var(--text-main);" id="micStatusTitle">🎙️ Classroom Microphone</div>
-            <div class="text-subtle" style="font-size: 0.72rem; margin-top: 0.15rem;" id="micStatusText">
-              Needed for 3-second acoustic check (zero voice stored)
-            </div>
+            <div style="font-size: 0.95rem; font-weight: 700; color: #1e293b;">👋 <span id="hubStudentName">Student</span></div>
+            <div style="font-size: 0.75rem; color: #64748b; margin-top: 0.15rem;">ID: <code id="hubStudentId" style="font-family: var(--font-mono); font-weight: 700; color: #0284c7;">-----</code> • Identified 🔒</div>
           </div>
-          <button id="testMicPermissionBtn" type="button" class="btn btn-outline" style="font-size: 0.78rem; padding: 0.45rem 0.75rem; white-space: nowrap; font-weight: 700; border-color: var(--accent-emerald); color: var(--accent-emerald);">
-            Enable / Test
+          <button id="switchStudentBtn" type="button" class="btn-student-outline" style="width: auto; padding: 0.3rem 0.65rem; font-size: 0.75rem;">
+            Switch
           </button>
         </div>
 
-        <!-- Push Notification Status / Permission Banner -->
-        <div id="pushNotificationBanner" style="background: var(--bg-secondary); border: 1px solid var(--accent-cyan); border-radius: 12px; padding: 0.9rem 1rem; margin-bottom: 1.2rem; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 0.8rem;">
-          <div>
-            <div style="font-size: 0.88rem; font-weight: 700; color: var(--text-main);" id="pushNotificationTitle">🔔 Push Notifications (Vibration & Alert)</div>
-            <div class="text-subtle" style="font-size: 0.72rem; margin-top: 0.15rem;" id="pushNotificationStatusText">
-              Enable notifications to get pocket alerts when lecturer starts attendance
+        <!-- Demo Quick Switch Chips on Hub -->
+        <div style="margin-bottom: 1rem; padding: 0.5rem 0.8rem; background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 8px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.4rem;">
+          <span style="font-size: 0.72rem; font-weight: 600; color: #64748b;">Demo Switch:</span>
+          <div style="display: flex; gap: 0.35rem; flex-wrap: wrap;">
+            <button type="button" class="btn-student-outline demo-chip" data-id="20102" style="font-size: 0.72rem; padding: 0.2rem 0.5rem; width: auto;">20102 (Liam)</button>
+            <button type="button" class="btn-student-outline demo-chip" data-id="20101" style="font-size: 0.72rem; padding: 0.2rem 0.5rem; width: auto;">20101 (Emily)</button>
+            <button type="button" class="btn-student-outline demo-chip" data-id="20103" style="font-size: 0.72rem; padding: 0.2rem 0.5rem; width: auto;">20103 (Noa)</button>
+          </div>
+        </div>
+
+        <!-- Option 1: Enter Lecture PIN -->
+        <div class="student-card" style="border-left: 4px solid #0d9488;">
+          <div class="student-card-title">
+            <i class="fa-solid fa-key" style="color: #0d9488;"></i> Enter Lecture PIN
+          </div>
+          <p style="font-size: 0.82rem; color: #64748b; margin-bottom: 0.8rem;">
+            Type the 4-digit PIN projected on the classroom board:
+          </p>
+
+          <form id="pinJoinForm">
+            <div class="form-group" style="margin-bottom: 0.6rem;">
+              <input type="number" id="inputPin" class="form-input" placeholder="----" required style="font-size: 1.8rem; letter-spacing: 0.2em; text-align: center; font-weight: 800; color: #0d9488; font-family: var(--font-mono); background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0.5rem; width: 100%;">
             </div>
-          </div>
-          <button id="enablePushNotificationsBtn" type="button" class="btn btn-cyan" style="font-size: 0.78rem; padding: 0.45rem 0.75rem; white-space: nowrap; font-weight: 700;">
-            Enable Alerts
-          </button>
-        </div>
 
-        <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 1.2rem; text-align: left; margin-bottom: 1.5rem;">
-          <p style="font-size: 0.85rem; color: var(--text-muted); line-height: 1.6; margin: 0;">
-            • <strong>Phone stays locked in pocket:</strong> Microphone is OFF 100% of the time.<br>
-            • <strong>Zero battery drain:</strong> No continuous background recording.<br>
-            • <strong>Haptic alert:</strong> Device will vibrate when lecturer initiates attendance check.
-          </p>
-        </div>
+            <!-- Inline Error Banner for Invalid PIN -->
+            <div id="pinErrorMessage" style="display: none; background: #fef2f2; border: 1px solid rgba(220, 38, 38, 0.3); border-radius: 8px; padding: 0.6rem 0.8rem; margin-bottom: 0.8rem; font-size: 0.82rem; color: #dc2626;">
+              ❌ Invalid or inactive lecture PIN. Please verify the code on the screen and try again.
+            </div>
 
-        <!-- Remote Zoom Verification Section (Shown if lecturer enabled hybrid mode) -->
-        <div id="remoteZoomSection" style="display: none; border-top: 1px solid var(--border-color); padding-top: 1rem; margin-top: 1rem; text-align: left;">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
-            <span style="font-size: 0.85rem; font-weight: 700; color: var(--accent-cyan);">🌐 Attending Remotely via Zoom?</span>
-            <span class="badge-status badge-present" style="font-size: 0.65rem;">Hybrid Active</span>
-          </div>
-          <p class="text-subtle" style="font-size: 0.75rem; margin-bottom: 0.6rem;">
-            Enter the Zoom passcode provided by the lecturer:
-          </p>
-          <div style="display: flex; gap: 0.5rem;">
-            <input type="text" id="studentZoomPasscode" class="form-input" placeholder="ZOOM101" style="font-size: 0.9rem; padding: 0.4rem 0.6rem; text-transform: uppercase;">
-            <button id="verifyZoomBtn" class="btn btn-cyan" style="white-space: nowrap; font-size: 0.85rem; padding: 0.4rem 0.8rem;">
-              Verify Remote
+            <button type="submit" id="joinByPinBtn" class="btn-student-teal" style="font-size: 0.95rem; font-weight: 700; padding: 0.7rem;">
+              Connect to Lecture ➔
             </button>
-          </div>
-          <div id="zoomVerificationStatus" style="font-size: 0.8rem; margin-top: 0.5rem; display: none;"></div>
+          </form>
         </div>
 
-        <!-- Debug Mode Instant Sample Button (Easy multi-sampling) -->
-        <button id="debugInstantSampleBtn" type="button" class="btn btn-primary" style="width: 100%; margin-top: 0.5rem; margin-bottom: 0.5rem; background: var(--accent-emerald); font-weight: 700; padding: 0.85rem;">
-          🎙️ Sample Acoustics Now (Debug Mode)
-        </button>
+        <!-- Option 2: My Enrolled Courses List -->
+        <div class="student-card">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.8rem;">
+            <div class="student-card-title" style="margin: 0;">
+              <i class="fa-solid fa-book" style="color: #0284c7;"></i> My Enrolled Courses
+            </div>
+            <span style="font-size: 0.72rem; color: #64748b; font-weight: 600;">Select active course</span>
+          </div>
 
-        <!-- Leave / Return to Home Screen Button (Requirement 3) -->
-        <button id="leaveSessionBtn" type="button" class="btn btn-outline" style="width: 100%; margin-top: 0.5rem; border-color: rgba(220, 38, 38, 0.3); color: var(--accent-red); font-size: 0.85rem; padding: 0.65rem;">
-          🚪 Leave Lecture / Return to Home Screen
-        </button>
-
-        <!-- Demo Simulator Mode (For classroom presentation) -->
-        <div style="border-top: 1px solid var(--border-color); padding-top: 1rem; margin-top: 1.5rem; text-align: left;">
-          <span class="form-label" style="font-size: 0.75rem; color: var(--accent-cyan);">🔬 10-Minute Demo Simulator Mode:</span>
-          <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; cursor: pointer; color: var(--text-muted); margin-top: 0.3rem;">
-            <input type="checkbox" id="simulateHallwayToggle">
-            <span>Simulate Remote Spoof (Force Acoustic Mismatch)</span>
-          </label>
-          <div id="studentDiagnosticsBadge" style="margin-top: 0.8rem; padding: 0.4rem 0.6rem; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 0.72rem; color: var(--text-muted); font-family: var(--font-mono);">
-            <div>Device Audio SR: <strong id="studentDiagSR" class="text-cyan">--</strong></div>
-            <div style="margin-top: 0.2rem;">Last Match: <strong id="studentDiagScore" class="text-emerald">No sample yet</strong></div>
+          <div id="studentCoursesList" style="display: flex; flex-direction: column; gap: 0.6rem;">
+            <!-- Dynamically populated with active/inactive courses -->
           </div>
         </div>
       </div>
 
-      <!-- TAB 2: Live Q&A Backchannel & Course Forum -->
-      <div id="studentQATabContent" style="display: none; text-align: left;">
-        
-        <!-- Offline Status Banner for Forum -->
-        <div id="qaOfflineStatusBanner" style="display: none; background: rgba(234, 179, 8, 0.15); border: 1px solid rgba(234, 179, 8, 0.3); border-radius: 8px; padding: 0.5rem 0.8rem; margin-bottom: 0.9rem; font-size: 0.78rem; color: var(--accent-yellow);">
-          📡 <strong>Offline Mode Active:</strong> All questions, replies, and likes are saved locally and will auto-sync when connection restores!
+      <!-- 2b. Student Course Portal Screen (24/7 Persistent Course Forum & Personal Attendance) -->
+      <div id="studentCoursePortalScreen" style="display: none;">
+        <!-- Navigation Back to Courses Hub -->
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.9rem;">
+          <button id="portalBackBtn" type="button" class="btn-student-outline" style="width: auto; padding: 0.35rem 0.75rem; font-size: 0.8rem;">
+            <i class="fa-solid fa-arrow-left"></i> Back to My Courses
+          </button>
+          <span class="badge-status badge-present" style="font-size: 0.7rem; padding: 0.2rem 0.5rem; background: rgba(13, 148, 136, 0.15); color: #0d9488; border: 1px solid rgba(13, 148, 136, 0.3);">24/7 Portal</span>
         </div>
 
-        <!-- Question Submission Card -->
-        <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 1rem; margin-bottom: 1.2rem;">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
-            <span style="font-size: 0.88rem; font-weight: 700; color: var(--accent-cyan);">💡 Ask Question / Live Backchannel</span>
-            <span class="text-subtle" style="font-size: 0.72rem;">Live Backchannel</span>
-          </div>
+        <!-- Course Header -->
+        <div class="student-card" style="border-left: 4px solid #0284c7; text-align: left;">
+          <h2 id="portalCourseName" style="font-size: 1.15rem; font-weight: 800; color: #0284c7; margin: 0 0 0.3rem 0;">CS101 - Intro to Computer Science</h2>
+          <div id="portalCourseDetails" style="font-size: 0.82rem; color: #64748b; line-height: 1.45;">Prof. Alex R. • Room Auditorium 101 • Mondays 10:00 - 12:00</div>
           
-          <textarea id="qaQuestionInput" class="form-input" placeholder="Type your question about the lecture (e.g. Can you clarify how the rolling buffer works?)..." rows="3" style="width: 100%; resize: vertical; font-size: 0.85rem; margin-bottom: 0.6rem; padding: 0.6rem;"></textarea>
-
-          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
-            <label style="display: flex; align-items: center; gap: 0.45rem; font-size: 0.82rem; cursor: pointer; color: var(--text-main);">
-              <input type="checkbox" id="qaAnonymousCheckbox" checked style="cursor: pointer; width: 16px; height: 16px;">
-              <span>🔒 <strong>Ask Anonymously</strong></span>
-            </label>
-            <button id="qaSubmitBtn" type="button" class="btn btn-primary" style="padding: 0.45rem 1rem; font-size: 0.85rem; font-weight: 700;">
-              Post Question ➔
+          <!-- Live Session Available Banner (if live right now) -->
+          <div id="portalLiveSessionBanner" style="display: none; margin-top: 0.8rem; background: #f0fdf4; border: 1px solid #15803d; border-radius: 8px; padding: 0.6rem 0.8rem; justify-content: space-between; align-items: center;">
+            <div style="font-size: 0.82rem; color: #15803d; font-weight: 700;">
+              ⚡ Live lecture in progress! <span id="portalLivePinLabel" style="font-family: var(--font-mono); font-weight: 800;">(PIN: ----)</span>
+            </div>
+            <button id="portalJoinLiveBtn" type="button" class="btn-student-teal" style="width: auto; padding: 0.35rem 0.75rem; font-size: 0.78rem; font-weight: 700;">
+              Join Live ➔
             </button>
           </div>
         </div>
 
-        <!-- Question List Header -->
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.8rem;">
-          <h3 style="font-size: 0.95rem; margin: 0; color: var(--text-main);">
-            Class Questions (<span id="qaFeedCount">0</span>)
-          </h3>
-          <span class="text-subtle" style="font-size: 0.72rem;">Ranked by Likes 👍</span>
+        <!-- Dual Portal Tabs: Forum vs. Personal Attendance -->
+        <div style="display: flex; gap: 0.4rem; margin-bottom: 1rem; background: #e2e8f0; padding: 0.3rem; border-radius: 10px;">
+          <button id="portalTabForumBtn" type="button" class="btn-student-teal" style="flex: 1; padding: 0.45rem; font-size: 0.82rem;">
+            <i class="fa-solid fa-comments"></i> Forum <span id="portalForumBadge" style="background: rgba(255,255,255,0.25); color: white; padding: 0.1rem 0.4rem; border-radius: 999px; font-size: 0.68rem; margin-left: 3px;">0</span>
+          </button>
+          <button id="portalTabAttendanceBtn" type="button" class="btn-student-outline" style="flex: 1; padding: 0.45rem; font-size: 0.82rem; background: white;">
+            <i class="fa-solid fa-chart-simple"></i> My Attendance
+          </button>
         </div>
 
-        <!-- Questions Feed Container -->
-        <div id="qaQuestionsList" style="display: flex; flex-direction: column; gap: 0.75rem;">
-          <div class="text-muted" style="text-align: center; padding: 1.5rem; font-size: 0.85rem;">
-            No questions asked yet. Be the first to ask! 🚀
+        <!-- TAB 1: Course Forum (24/7 Asynchronous) -->
+        <div id="portalForumTabContent">
+          <!-- Question Submission Card -->
+          <div class="student-card">
+            <div class="student-card-title">
+              <i class="fa-solid fa-pen-to-square" style="color: #0284c7;"></i> Course Discussion
+            </div>
+
+            <textarea id="portalQuestionInput" class="form-input" placeholder="Type a question for the course forum (e.g. Can someone explain the difference between QuickSort and MergeSort?)..." rows="3" style="width: 100%; resize: vertical; font-size: 0.85rem; margin-bottom: 0.6rem; padding: 0.6rem; border: 1px solid #cbd5e1; border-radius: 8px;"></textarea>
+
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+              <label style="display: flex; align-items: center; gap: 0.45rem; font-size: 0.82rem; cursor: pointer; color: #334155;">
+                <input type="checkbox" id="portalAnonCheckbox" style="cursor: pointer; width: 16px; height: 16px;">
+                <span>🔒 <strong>Post Anonymously</strong></span>
+              </label>
+              <button id="portalSubmitQuestionBtn" type="button" class="btn-student-teal" style="width: auto; padding: 0.45rem 1rem; font-size: 0.85rem; font-weight: 700;">
+                Post to Forum ➔
+              </button>
+            </div>
+          </div>
+
+          <!-- Forum Feed Header -->
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.8rem; padding: 0 4px;">
+            <h3 style="font-size: 0.92rem; margin: 0; color: #1e293b;">
+              Discussions (<span id="portalForumCount">0</span>)
+            </h3>
+            <span style="font-size: 0.72rem; color: #64748b;">Ranked by likes 👍</span>
+          </div>
+
+          <!-- Questions Feed Container -->
+          <div id="portalQuestionsList" style="display: flex; flex-direction: column; gap: 0.75rem;">
+            <div class="text-muted" style="text-align: center; padding: 1.5rem; font-size: 0.85rem;">
+              Loading course forum discussions... 🚀
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: Personal Attendance (Past Lessons History) -->
+        <div id="portalAttendanceTabContent" style="display: none;">
+          <!-- Student Info Header -->
+          <div class="student-card" style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 0.9rem;">
+            <div>
+              <span style="font-size: 0.82rem; color: #64748b;">Attendance for: <strong id="portalStudentName" style="color: #1e293b;">Student</strong></span>
+              <span style="font-size: 0.75rem; color: #64748b; margin-left: 0.3rem;">(ID: <code id="portalStudentId" style="color: #0284c7;">-----</code>)</span>
+            </div>
+            <span class="badge-status badge-present" style="font-size: 0.68rem; background: rgba(13, 148, 136, 0.15); color: #0d9488;">Verified 🔒</span>
+          </div>
+
+          <!-- Attendance KPI Summary Cards Grid -->
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-bottom: 1.1rem;">
+            <!-- Overall Attendance Rate -->
+            <div class="student-card" style="grid-column: span 2; display: flex; justify-content: space-between; align-items: center; margin-bottom: 0;">
+              <div>
+                <div style="font-size: 0.75rem; font-weight: 700; color: #64748b; text-transform: uppercase;">Overall Attendance Rate</div>
+                <div style="font-size: 0.75rem; color: #64748b; margin-top: 0.2rem;">
+                  Out of <span id="portalCompletedLessonsCount">0</span> completed lessons
+                </div>
+              </div>
+              <div style="font-size: 1.8rem; font-weight: 800; font-family: var(--font-mono); color: #0d9488;" id="portalAttendanceRate">
+                --%
+              </div>
+            </div>
+
+            <!-- Present Count -->
+            <div class="student-card" style="text-align: center; margin-bottom: 0; padding: 0.75rem; border-color: rgba(21, 128, 61, 0.25);">
+              <div style="font-size: 1.35rem; font-weight: 800; font-family: var(--font-mono); color: #15803d;" id="portalAttendedCount">0</div>
+              <div style="font-size: 0.75rem; color: #15803d; font-weight: 600; margin-top: 0.15rem;">✓ Present</div>
+            </div>
+
+            <!-- Late Count -->
+            <div class="student-card" style="text-align: center; margin-bottom: 0; padding: 0.75rem; border-color: rgba(217, 119, 6, 0.25);">
+              <div style="font-size: 1.35rem; font-weight: 800; font-family: var(--font-mono); color: #d97706;" id="portalLateCount">0</div>
+              <div style="font-size: 0.75rem; color: #d97706; font-weight: 600; margin-top: 0.15rem;">⏰ Late</div>
+            </div>
+
+            <!-- Absent Count -->
+            <div class="student-card" style="grid-column: span 2; margin-bottom: 0; padding: 0.65rem 1rem; display: flex; justify-content: space-between; align-items: center; border-color: rgba(220, 38, 38, 0.25);">
+              <div style="font-size: 0.8rem; color: #dc2626; font-weight: 600;">❌ Absent Lessons</div>
+              <div style="font-size: 1.35rem; font-weight: 800; font-family: var(--font-mono); color: #dc2626;" id="portalAbsentCount">0</div>
+            </div>
+          </div>
+
+          <!-- Lessons History List Header -->
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.6rem; padding: 0 4px;">
+            <h3 style="font-size: 0.92rem; margin: 0; color: #1e293b;">
+              Lesson-by-Lesson Record
+            </h3>
+            <span style="font-size: 0.7rem; color: #64748b;">Semester Archive</span>
+          </div>
+
+          <!-- Lessons History List -->
+          <div id="portalLessonsList" style="display: flex; flex-direction: column; gap: 0.6rem;">
+            <!-- Dynamically populated lessons list -->
           </div>
         </div>
       </div>
 
+      <!-- 3. Standby Screen (In-Lecture Tabbed Hub with 4 Bookmarks) -->
+      <div id="studentStandbyScreen" style="display: none;">
+
+        <!-- Legacy Tab Switcher Hooks (Kept for full backward JS event compatibility) -->
+        <div style="display: none;">
+          <button id="studentTabAttendanceBtn" type="button">Attendance</button>
+          <button id="studentTabQABtn" type="button">Live Q&A <span id="studentQACountBadge">0</span></button>
+        </div>
+
+        <!-- 3.1 Bookmark 1: Home View (Course Details & Settings) -->
+        <div id="view-home" class="student-tab-view active">
+          <!-- Course Details Card -->
+          <div class="student-card" style="border-left: 4px solid #1e293b;">
+            <div class="student-card-title">
+              <i class="fa-solid fa-circle-info" style="color: #0284c7;"></i> Course Details
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.88rem;">
+              <div><strong>Course:</strong> <span id="standbyCourseName" style="color: #0284c7; font-weight: 700;">Loading Course...</span></div>
+              <div id="standbyLessonDetails" style="color: #64748b; font-size: 0.82rem;">Loading details...</div>
+              <div style="display: flex; align-items: center; gap: 8px; margin-top: 0.2rem;">
+                <strong>Active Lecture PIN:</strong>
+                <span id="standbyPinDisplay" style="background: rgba(13, 148, 136, 0.15); color: #0d9488; padding: 0.2rem 0.6rem; border-radius: 6px; font-family: var(--font-mono); font-weight: 800; font-size: 1rem;">----</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Settings & Permissions Card -->
+          <div class="student-card">
+            <div class="student-card-title">
+              <i class="fa-solid fa-gear" style="color: #64748b;"></i> Settings & Permissions
+            </div>
+            
+            <!-- Microphone Status Banner -->
+            <div id="micStatusBanner" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 0.75rem 0.9rem; margin-bottom: 0.8rem; display: flex; align-items: center; justify-content: space-between; gap: 0.6rem;">
+              <div>
+                <div style="font-size: 0.85rem; font-weight: 700; color: #1e293b;" id="micStatusTitle">🎙️ Classroom Microphone</div>
+                <div style="font-size: 0.72rem; color: #64748b; margin-top: 0.1rem;" id="micStatusText">
+                  Needed for 3s acoustic check (zero voice stored)
+                </div>
+              </div>
+              <button id="testMicPermissionBtn" type="button" class="btn-student-outline" style="width: auto; font-size: 0.75rem; padding: 0.35rem 0.65rem; color: #0d9488; border-color: #0d9488;">
+                Test Mic
+              </button>
+            </div>
+
+            <!-- Push Notification Status Banner -->
+            <div id="pushNotificationBanner" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 0.75rem 0.9rem; margin-bottom: 0.8rem; display: flex; align-items: center; justify-content: space-between; gap: 0.6rem;">
+              <div>
+                <div style="font-size: 0.85rem; font-weight: 700; color: #1e293b;" id="pushNotificationTitle">🔔 Push Alerts</div>
+                <div style="font-size: 0.72rem; color: #64748b; margin-top: 0.1rem;" id="pushNotificationStatusText">
+                  Vibrates device when lecturer begins attendance
+                </div>
+              </div>
+              <button id="enablePushNotificationsBtn" type="button" class="btn-student-outline" style="width: auto; font-size: 0.75rem; padding: 0.35rem 0.65rem; color: #0284c7; border-color: #0284c7;">
+                Enable Alerts
+              </button>
+            </div>
+          </div>
+
+          <!-- Session Privacy Notice Card -->
+          <div class="student-card" style="background: #f8fafc; border: 1px dashed #cbd5e1;">
+            <p style="font-size: 0.82rem; color: #64748b; line-height: 1.55; margin: 0;">
+              • <strong>Phone stays in pocket:</strong> Microphone is OFF 100% of the time.<br>
+              • <strong>Zero battery drain:</strong> Zero continuous background recording.<br>
+              • <strong>Haptic alert:</strong> Device vibrates only when attendance is initiated.
+            </p>
+          </div>
+
+          <!-- Return to Login / Courses Button -->
+          <button id="leaveSessionBtn" type="button" class="btn-student-outline" style="color: #dc2626; border-color: #fca5a5; margin-top: 0.5rem;">
+            <i class="fa-solid fa-arrow-right-from-bracket"></i> Leave Lecture / Return to Courses
+          </button>
+        </div>
+
+        <!-- 3.2 Bookmark 2: Attendance & Pace View -->
+        <div id="view-attendance" class="student-tab-view">
+          <!-- Unified Attendance Content Container (Maintained for JS references) -->
+          <div id="studentAttendanceTabContent">
+            <!-- Live Attendance Verification Card -->
+            <div class="student-card" style="border-left: 4px solid #0d9488; text-align: center;">
+              <div class="student-card-title" style="justify-content: center;">
+                <i class="fa-solid fa-user-check" style="color: #0d9488;"></i> Live Attendance Verification
+              </div>
+              <p style="font-size: 0.82rem; color: #64748b; margin-bottom: 1rem;">
+                Acoustic room verification runs on-demand during scheduled checkpoints.
+              </p>
+
+              <!-- Instant Sample / Verify Button -->
+              <button id="debugInstantSampleBtn" type="button" class="btn-student-teal" style="padding: 0.85rem; font-size: 0.95rem;">
+                <i class="fa-solid fa-microphone-lines"></i> Verify My Attendance (3s Sample)
+              </button>
+
+              <p style="font-size: 0.75rem; color: #94a3b8; margin-top: 0.6rem;">
+                Microphone activates for 3 seconds • Zero audio stored or uploaded
+              </p>
+
+              <!-- Remote Zoom Section (If enabled by lecturer) -->
+              <div id="remoteZoomSection" style="display: none; border-top: 1px solid #e2e8f0; padding-top: 0.8rem; margin-top: 1rem; text-align: left;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.3rem;">
+                  <span style="font-size: 0.82rem; font-weight: 700; color: #0284c7;">🌐 Attending Remotely via Zoom?</span>
+                  <span class="badge-status badge-present" style="font-size: 0.65rem;">Hybrid Active</span>
+                </div>
+                <p style="font-size: 0.75rem; color: #64748b; margin-bottom: 0.5rem;">
+                  Enter the Zoom passcode provided by the lecturer:
+                </p>
+                <div style="display: flex; gap: 0.5rem;">
+                  <input type="text" id="studentZoomPasscode" class="form-input" placeholder="ZOOM101" style="font-size: 0.85rem; padding: 0.4rem 0.6rem; text-transform: uppercase; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  <button id="verifyZoomBtn" type="button" class="btn-student-teal" style="width: auto; white-space: nowrap; font-size: 0.82rem; padding: 0.4rem 0.8rem;">
+                    Verify
+                  </button>
+                </div>
+                <div id="zoomVerificationStatus" style="font-size: 0.78rem; margin-top: 0.4rem; display: none;"></div>
+              </div>
+            </div>
+
+            <!-- Lecture Pace (Silent Feedback - FR-14) -->
+            <div class="student-card">
+              <div class="student-card-title">
+                <i class="fa-solid fa-gauge-high" style="color: #0284c7;"></i> Lecture Pace (Silent Feedback)
+              </div>
+              <p style="font-size: 0.78rem; color: #64748b; margin-bottom: 0.8rem;">
+                Active only during lesson • 100% Anonymous feedback to lecturer
+              </p>
+
+              <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.45rem;">
+                <button type="button" class="btn-student-outline student-pace-btn" data-sentiment="too_fast" style="padding: 0.55rem 0.3rem; font-size: 0.78rem; display: flex; flex-direction: column; align-items: center; gap: 0.2rem;">
+                  <span style="font-size: 1.2rem;">⚡</span>
+                  <span>Too Fast</span>
+                </button>
+                <button type="button" class="btn-student-outline student-pace-btn" data-sentiment="good_pace" style="padding: 0.55rem 0.3rem; font-size: 0.78rem; display: flex; flex-direction: column; align-items: center; gap: 0.2rem;">
+                  <span style="font-size: 1.2rem;">👍</span>
+                  <span>Great Pace</span>
+                </button>
+                <button type="button" class="btn-student-outline student-pace-btn" data-sentiment="confused" style="padding: 0.55rem 0.3rem; font-size: 0.78rem; display: flex; flex-direction: column; align-items: center; gap: 0.2rem;">
+                  <span style="font-size: 1.2rem;">🤔</span>
+                  <span>Confused</span>
+                </button>
+              </div>
+              <div id="studentPaceFeedbackToast" style="display: none; font-size: 0.75rem; color: #15803d; font-weight: 700; text-align: center; margin-top: 0.5rem;">
+                ✓ Feedback sent anonymously to lecturer
+              </div>
+            </div>
+
+            <!-- Simulator & Diagnostics Card -->
+            <div class="student-card" style="background: #f8fafc; border: 1px dashed #cbd5e1;">
+              <span style="font-size: 0.75rem; color: #0284c7; font-weight: 700;">🔬 10-Minute Demo Simulator Mode:</span>
+              <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.82rem; cursor: pointer; color: #64748b; margin-top: 0.4rem;">
+                <input type="checkbox" id="simulateHallwayToggle" style="width: 16px; height: 16px; cursor: pointer;">
+                <span>Simulate Remote Spoof (Force Acoustic Mismatch)</span>
+              </label>
+              <div id="studentDiagnosticsBadge" style="margin-top: 0.6rem; padding: 0.4rem 0.6rem; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; font-size: 0.72rem; color: #64748b; font-family: var(--font-mono);">
+                <div>Device Audio SR: <strong id="studentDiagSR" style="color: #0284c7;">--</strong></div>
+                <div style="margin-top: 0.15rem;">Last Match: <strong id="studentDiagScore" style="color: #0d9488;">No sample yet</strong></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3.3 Bookmark 3: Live Q&A View -->
+        <div id="view-qa" class="student-tab-view">
+          <!-- Unified QA Content Container (Maintained for JS references) -->
+          <div id="studentQATabContent">
+            <!-- Offline Status Banner for Forum -->
+            <div id="qaOfflineStatusBanner" style="display: none; background: #fffbeb; border: 1px solid rgba(217, 119, 6, 0.3); border-radius: 8px; padding: 0.5rem 0.8rem; margin-bottom: 0.9rem; font-size: 0.78rem; color: #d97706;">
+              📡 <strong>Offline Mode Active:</strong> All questions, replies, and likes are saved locally and will auto-sync when connection restores!
+            </div>
+
+            <!-- Question Submission Card -->
+            <div class="student-card">
+              <div class="student-card-title">
+                <i class="fa-solid fa-comments" style="color: #0d9488;"></i> Ask a Question
+              </div>
+              
+              <textarea id="qaQuestionInput" class="form-input" placeholder="Type your question about the lecture (e.g. Can you clarify how the rolling buffer works?)..." rows="3" style="width: 100%; resize: vertical; font-size: 0.85rem; margin-bottom: 0.6rem; padding: 0.6rem; border: 1px solid #cbd5e1; border-radius: 8px;"></textarea>
+
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+                <label style="display: flex; align-items: center; gap: 0.45rem; font-size: 0.82rem; cursor: pointer; color: #334155;">
+                  <input type="checkbox" id="qaAnonymousCheckbox" checked style="cursor: pointer; width: 16px; height: 16px;">
+                  <span>🔒 <strong>Ask Anonymously</strong></span>
+                </label>
+                <button id="qaSubmitBtn" type="button" class="btn-student-teal" style="width: auto; padding: 0.45rem 1rem; font-size: 0.85rem; font-weight: 700;">
+                  Post Question ➔
+                </button>
+              </div>
+            </div>
+
+            <!-- Question List Header -->
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.8rem; padding: 0 4px;">
+              <h3 style="font-size: 0.92rem; margin: 0; color: #1e293b;">
+                Class Questions (<span id="qaFeedCount">0</span>)
+              </h3>
+              <span style="font-size: 0.72rem; color: #64748b;">Ranked by Likes 👍</span>
+            </div>
+
+            <!-- Questions Feed Container -->
+            <div id="qaQuestionsList" style="display: flex; flex-direction: column; gap: 0.75rem;">
+              <div class="text-muted" style="text-align: center; padding: 1.5rem; font-size: 0.85rem;">
+                No questions asked yet. Be the first to ask! 🚀
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3.4 Bookmark 4: Homework & Reviews View -->
+        <div id="view-homework" class="student-tab-view">
+          <div class="student-card" style="border-left: 4px solid #0284c7;">
+            <div class="student-card-title">
+              <i class="fa-solid fa-file-arrow-up" style="color: #0284c7;"></i> LLM Pre-Submission Review
+            </div>
+            <p style="font-size: 0.85rem; color: #64748b; line-height: 1.45; margin-bottom: 1rem;">
+              Upload your draft for autonomous AI evaluation based on the assignment rubric before final submission.
+            </p>
+            
+            <div style="border: 2px dashed #cbd5e1; border-radius: 8px; padding: 22px; text-align: center; margin: 12px 0; background: #f8fafc; cursor: pointer;">
+              <i class="fa-solid fa-cloud-arrow-up" style="font-size: 2.2rem; color: #94a3b8;"></i>
+              <p style="margin: 8px 0 0 0; font-size: 0.85rem; color: #475569; font-weight: 600;">Tap to select PDF or Code file</p>
+              <span style="font-size: 0.72rem; color: #94a3b8;">Max size: 15MB (.pdf, .py, .java, .js)</span>
+            </div>
+            
+            <button type="button" class="btn-student-teal" style="margin-top: 0.5rem;" onclick="alert('LLM Review Engine (FR-16 Stub): Pre-submission rubric review will be available upon assignment release.')">
+              <i class="fa-solid fa-wand-magic-sparkles"></i> Generate AI Feedback
+            </button>
+          </div>
+
+          <!-- Active Poll Status Notice -->
+          <div class="student-card" style="background: #f8fafc;">
+            <div class="student-card-title" style="font-size: 0.92rem;">
+              <i class="fa-solid fa-square-poll-vertical" style="color: #0d9488;"></i> In-Situ Micro-Polls
+            </div>
+            <p style="font-size: 0.8rem; color: #64748b; margin: 0; line-height: 1.4;">
+              Micro-polls pop up automatically in real time whenever the lecturer launches an in-class comprehension question.
+            </p>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- 4. Active Checkpoint Modal / Screen -->
+      <div id="studentCheckpointScreen" style="display: none;">
+        
+        <!-- Prompt View: 25s Warning -->
+        <div id="checkpointPromptView" class="student-card" style="text-align: center; padding: 2rem 1.4rem; border-color: #0d9488;">
+          <div style="font-size: 2.8rem; margin-bottom: 0.5rem;">⏱️🔔</div>
+          <h2 id="checkpointNumberTitle" style="font-size: 1.4rem; margin-bottom: 0.3rem; color: #0d9488;">Attendance Check Active</h2>
+          
+          <!-- Live Countdown Timer Badge -->
+          <div id="checkpointCountdownBadge" style="display: inline-block; background: #f0fdf4; color: #15803d; font-weight: 700; font-size: 0.85rem; padding: 0.3rem 0.8rem; border-radius: 999px; margin-bottom: 1.2rem; border: 1px solid rgba(21, 128, 61, 0.25);">
+            ⏱️ Checkpoint Window: <span id="checkpointPromptCountdown" style="font-size: 1.05rem; font-weight: 800;">25</span>s remaining
+          </div>
+
+          <p style="font-size: 0.88rem; color: #64748b; margin-bottom: 1.4rem;">Tap below to verify shared classroom acoustics.</p>
+
+          <button id="startSamplingBtn" class="btn-student-teal" style="font-size: 1rem; padding: 0.85rem;">
+            🎙️ I Am In Class – Verify Now (3s)
+          </button>
+          <p style="font-size: 0.75rem; color: #94a3b8; margin-top: 0.9rem;">Microphone runs for exactly 3 seconds. Zero voice is stored.</p>
+        </div>
+
+        <!-- 3-Second Audio Wave Sampling View -->
+        <div id="checkpointSamplingView" class="student-card" style="display: none; text-align: center; padding: 2.5rem 1.5rem;">
+          <span class="badge-status badge-present" style="background: rgba(13, 148, 136, 0.15); color: #0d9488; border: 1px solid rgba(13, 148, 136, 0.3);">Acoustic Sampling Active</span>
+          
+          <div class="audio-pulse-ring" style="margin: 1.5rem auto;">
+            <span id="samplingCountdown" class="timer-val">3</span>
+            <span style="font-size: 0.75rem; color: #64748b; margin-top: 0.2rem;">Seconds</span>
+          </div>
+
+          <h3 style="font-size: 1.15rem; margin-bottom: 0.4rem; color: #1e293b;">Analyzing Room Harmonics...</h3>
+          <p style="font-size: 0.82rem; color: #64748b; margin: 0;">Matching frequency peaks against host baseline...</p>
+        </div>
+
+        <!-- Result View -->
+        <div id="checkpointResultView" style="display: none;">
+          <div id="resultCardContent" class="result-card">
+            <!-- Dynamic Content -->
+          </div>
+          <!-- Retry Action Button Container -->
+          <div id="retryActionContainer" style="display: none; margin-top: 1.2rem;">
+            <button id="retrySamplingBtn" class="btn-student-teal" style="padding: 0.85rem; font-size: 0.95rem; font-weight: 700;">
+              🔄 Retry Sampling (Window Open)
+            </button>
+            <button id="dismissResultBtn" class="btn-student-outline" style="margin-top: 0.6rem; padding: 0.5rem; font-size: 0.82rem;">
+              Return to Standby ➔
+            </button>
+          </div>
+        </div>
+
+      </div>
+
     </div>
 
-    <!-- 4. Active Checkpoint Modal / Screen -->
-    <div id="studentCheckpointScreen" style="display: none;">
-      
-      <!-- Prompt View: 25s Warning -->
-      <div id="checkpointPromptView" class="glass-card" style="text-align: center; padding: 2rem 1.5rem; border-color: var(--accent-emerald);">
-        <div style="font-size: 3rem; margin-bottom: 0.6rem;">⏱️🔔</div>
-        <h2 id="checkpointNumberTitle" class="text-emerald" style="font-size: 1.5rem; margin-bottom: 0.3rem;">Attendance Check Active</h2>
-        
-        <!-- Live Countdown Timer Badge -->
-        <div id="checkpointCountdownBadge" style="display: inline-block; background: var(--accent-emerald-light); color: var(--accent-emerald); font-weight: 700; font-size: 0.85rem; padding: 0.3rem 0.8rem; border-radius: 999px; margin-bottom: 1.2rem; border: 1px solid rgba(21, 128, 61, 0.25);">
-          ⏱️ Checkpoint Window: <span id="checkpointPromptCountdown" style="font-size: 1.05rem; font-weight: 800;">25</span>s remaining
-        </div>
-
-        <p class="text-muted" style="font-size: 0.9rem; margin-bottom: 1.5rem;">Tap below to verify shared classroom acoustics.</p>
-
-        <button id="startSamplingBtn" class="btn btn-primary btn-large" style="width: 100%;">
-          🎙️ I Am In Class – Verify Now (3s)
-        </button>
-        <p class="text-subtle" style="font-size: 0.75rem; margin-top: 1rem;">Microphone runs for exactly 3 seconds. Zero voice is stored.</p>
+    <!-- Bottom Navigation Bar (Visible in Active Lecture Standby Mode) -->
+    <nav id="studentBottomNav" class="student-bottom-nav" style="display: none;">
+      <div class="student-nav-item active" data-tab="home" onclick="switchStudentTab('home')">
+        <i class="fa-solid fa-house"></i>
+        <span>Home</span>
       </div>
-
-      <!-- 3-Second Audio Wave Sampling View -->
-      <div id="checkpointSamplingView" class="glass-card" style="display: none; text-align: center; padding: 2.5rem 1.5rem;">
-        <span class="badge-status badge-present">Acoustic Sampling Active</span>
-        
-        <div class="audio-pulse-ring">
-          <span id="samplingCountdown" class="timer-val">3</span>
-          <span style="font-size: 0.75rem; color: var(--text-subtle); margin-top: 0.2rem;">Seconds</span>
-        </div>
-
-        <h3 style="font-size: 1.2rem; margin-bottom: 0.4rem;">Analyzing Room Harmonics...</h3>
-        <p class="text-muted" style="font-size: 0.85rem;">Matching frequency peaks against host baseline...</p>
+      <div class="student-nav-item" data-tab="attendance" onclick="switchStudentTab('attendance')">
+        <i class="fa-solid fa-user-check"></i>
+        <span>Attendance</span>
       </div>
-
-      <!-- Result View -->
-      <div id="checkpointResultView" style="display: none;">
-        <div id="resultCardContent" class="result-card">
-          <!-- Dynamic Content -->
-        </div>
-        <!-- Retry Action Button Container -->
-        <div id="retryActionContainer" style="display: none; margin-top: 1.2rem;">
-          <button id="retrySamplingBtn" class="btn btn-primary" style="width: 100%; padding: 0.85rem; font-size: 0.95rem; font-weight: 700;">
-            🔄 Retry Sampling (Window Open)
-          </button>
-          <button id="dismissResultBtn" class="btn btn-outline" style="width: 100%; margin-top: 0.6rem; padding: 0.5rem; font-size: 0.8rem;">
-            Return to Standby ➔
-          </button>
-        </div>
+      <div class="student-nav-item" data-tab="qa" onclick="switchStudentTab('qa')">
+        <i class="fa-solid fa-comments"></i>
+        <span>Live Q&A</span>
       </div>
-
-    </div>
+      <div class="student-nav-item" data-tab="homework" onclick="switchStudentTab('homework')">
+        <i class="fa-solid fa-book-open"></i>
+        <span>Homework</span>
+      </div>
+    </nav>
 
   </div>
 
   <script src="js/dsp.js"></script>
   <script src="js/student.js"></script>
+
+  <!-- Clean Tab Switching Script -->
+  <script>
+    function switchStudentTab(tabId) {
+      // Hide all tabs
+      document.querySelectorAll('.student-tab-view').forEach(function(el) {
+        el.classList.remove('active');
+        el.style.display = 'none';
+      });
+
+      // Remove active from nav buttons
+      document.querySelectorAll('.student-nav-item').forEach(function(btn) {
+        btn.classList.remove('active');
+      });
+
+      // Activate selected tab view
+      var targetView = document.getElementById('view-' + tabId);
+      if (targetView) {
+        targetView.classList.add('active');
+        targetView.style.display = 'block';
+      }
+
+      // Activate nav item
+      var targetNav = document.querySelector('.student-nav-item[data-tab="' + tabId + '"]');
+      if (targetNav) {
+        targetNav.classList.add('active');
+      }
+
+      // Sync internal containers for student.js event handlers
+      var attContent = document.getElementById('studentAttendanceTabContent');
+      var qaContent = document.getElementById('studentQATabContent');
+      if (tabId === 'qa' && qaContent) {
+        qaContent.style.display = 'block';
+      } else if (tabId === 'attendance' && attContent) {
+        attContent.style.display = 'block';
+      }
+    }
+
+    // Automatically show/hide bottom nav when student joins session or returns to hub
+    (function monitorStandbyDisplay() {
+      var standbyEl = document.getElementById('studentStandbyScreen');
+      var bottomNav = document.getElementById('studentBottomNav');
+      if (!standbyEl || !bottomNav) return;
+
+      var observer = new MutationObserver(function() {
+        if (standbyEl.style.display !== 'none') {
+          bottomNav.style.display = 'flex';
+        } else {
+          bottomNav.style.display = 'none';
+        }
+      });
+
+      observer.observe(standbyEl, { attributes: true, attributeFilter: ['style'] });
+    })();
+  </script>
 </body>
 </html>
