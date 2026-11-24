@@ -546,6 +546,11 @@ h1, h2, h3, h4 {
   to { opacity: 1; transform: translateY(0); }
 }
 
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
 .result-card.success {
   background: var(--accent-emerald-light);
   border: 2px solid var(--accent-emerald);
@@ -679,6 +684,16 @@ body.student-body {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.asg-compact-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.05);
+  background-color: #f8fafc;
+}
+
+.asg-compact-card:active {
+  transform: scale(0.99);
 }
 
 /* Buttons */

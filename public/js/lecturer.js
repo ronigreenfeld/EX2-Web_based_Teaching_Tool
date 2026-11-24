@@ -66,6 +66,15 @@ function initSocket() {
 
   socket.on('course_updated', (courseData) => {
     applyCourseHeader(courseData);
+    if (typeof loadLecturerAssignments === 'function') {
+      loadLecturerAssignments();
+    }
+  });
+
+  socket.on('assignments_updated', () => {
+    if (typeof loadLecturerAssignments === 'function') {
+      loadLecturerAssignments();
+    }
   });
 
   socket.on('qa_updated', (questions) => {
@@ -96,6 +105,7 @@ function initSocket() {
 function setupEventListeners() {
   setupPollListeners();
   setupLectureSummarizer();
+  setupLecturerAssignmentListeners();
 
   // 1. Checkpoint Trigger Button
   const triggerBtn = document.getElementById('triggerCheckpointBtn');
@@ -539,9 +549,13 @@ async function loadCoursePreset(courseId) {
     const data = await res.json();
     if (data.session) {
       currentSession = data.session;
+      currentCourseId = courseId;
       applyCourseHeader(currentSession);
       await loadCourseLessonsDropdown(courseId);
       await refreshSessionData();
+      if (typeof loadLecturerAssignments === 'function') {
+        loadLecturerAssignments();
+      }
     }
   } catch (err) {
     console.error('Failed to load course preset:', err);
@@ -2503,4 +2517,251 @@ function renderLectureSummary(summary) {
   }
 
   resultsContainer.style.display = 'flex';
+}
+
+// ==========================================================================
+// Course Assignments & Socratic Rubric Studio (FR-16)
+// ==========================================================================
+
+function setupLecturerAssignmentListeners() {
+  const toggleBtn = document.getElementById('toggleCreateAssignmentBtn');
+  const closeBtn = document.getElementById('closeCreateAssignmentBtn');
+  const cancelBtn = document.getElementById('cancelAsgFormBtn');
+  const formCard = document.getElementById('createAssignmentCard');
+  const form = document.getElementById('createAssignmentForm');
+
+  if (toggleBtn && formCard) {
+    toggleBtn.addEventListener('click', () => {
+      const isVisible = formCard.style.display !== 'none';
+      formCard.style.display = isVisible ? 'none' : 'block';
+      if (!isVisible) {
+        const dueDateInput = document.getElementById('asgFormDueDate');
+        if (dueDateInput && !dueDateInput.value) {
+          const future = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+          dueDateInput.value = future.toISOString().slice(0, 16);
+        }
+        document.getElementById('asgFormTitle')?.focus();
+      }
+    });
+  }
+
+  function hideForm() {
+    if (formCard) formCard.style.display = 'none';
+    if (form) form.reset();
+  }
+
+  if (closeBtn) closeBtn.addEventListener('click', hideForm);
+  if (cancelBtn) cancelBtn.addEventListener('click', hideForm);
+
+  if (form) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      const titleInput = document.getElementById('asgFormTitle');
+      const dueDateInput = document.getElementById('asgFormDueDate');
+      const descInput = document.getElementById('asgFormDescription');
+      const rubricInput = document.getElementById('asgFormRubric');
+      const rubricFileInput = document.getElementById('asgFormRubricFile');
+      const fileInput = document.getElementById('asgFormFile');
+      const submitBtn = document.getElementById('submitAsgFormBtn');
+
+      const title = titleInput ? titleInput.value.trim() : '';
+      if (!title) {
+        alert('Please enter an assignment title.');
+        return;
+      }
+
+      const dueDate = dueDateInput ? dueDateInput.value : '';
+      if (!dueDate) {
+        alert('Please specify an assignment due date and time.');
+        return;
+      }
+
+      if (!fileInput || !fileInput.files || fileInput.files.length === 0) {
+        alert('Please upload an assignment specification file (PDF, ZIP, or Doc).');
+        return;
+      }
+
+      const description = descInput ? descInput.value.trim() : '';
+      const rubric = rubricInput ? rubricInput.value.trim() : '';
+
+      const formData = new FormData();
+      formData.append('title', title);
+      formData.append('courseId', currentCourseId || 'CS101');
+      formData.append('dueDate', dueDate);
+      formData.append('description', description);
+      formData.append('rubric', rubric);
+      formData.append('assignmentFile', fileInput.files[0]);
+
+      if (rubricFileInput && rubricFileInput.files && rubricFileInput.files.length > 0) {
+        formData.append('rubricFile', rubricFileInput.files[0]);
+      }
+
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Publishing...';
+      }
+
+      try {
+        const res = await fetch('/api/assignment', {
+          method: 'POST',
+          body: formData
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || 'Failed to publish assignment');
+        }
+
+        hideForm();
+        loadLecturerAssignments();
+      } catch (err) {
+        alert('Error publishing assignment: ' + err.message);
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i> Publish Assignment';
+        }
+      }
+    });
+  }
+
+  loadLecturerAssignments();
+}
+
+async function loadLecturerAssignments() {
+  const container = document.getElementById('lecturerAssignmentsContainer');
+  if (!container) return;
+
+  const countBadge = document.getElementById('lecturerAsgCountBadge');
+  const courseId = currentCourseId || 'CS101';
+
+  try {
+    const res = await fetch(`/api/assignments?courseId=${encodeURIComponent(courseId)}&role=lecturer`);
+    const data = await res.json();
+    const assignments = (data && Array.isArray(data.assignments)) ? data.assignments : [];
+
+    if (countBadge) {
+      countBadge.textContent = assignments.length;
+    }
+
+    if (assignments.length === 0) {
+      container.innerHTML = `
+        <div class="lecturer-card" style="text-align: center; padding: 36px 18px; color: #64748b;">
+          <i class="fa-solid fa-folder-open" style="font-size: 2.5rem; color: #cbd5e1; margin-bottom: 10px; display: block;"></i>
+          <h4 style="margin: 0 0 6px 0; font-size: 1rem; color: #475569;">No Assignments Published</h4>
+          <p style="margin: 0; font-size: 0.82rem; color: #94a3b8;">
+            No assignments exist for ${escapeHtml(courseId)}. Click "+ New Assignment" above to publish one.
+          </p>
+        </div>
+      `;
+      return;
+    }
+
+    container.innerHTML = assignments.map(asg => {
+      const formattedDate = asg.dueDate ? asg.dueDate.replace('T', ' ') : 'Open Submission';
+      const fileBadge = asg.fileUrl ? `
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 14px; margin: 8px 0; display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+          <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
+            <div style="width: 36px; height: 36px; border-radius: 8px; background: #fee2e2; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+              <i class="fa-solid fa-file-pdf" style="color: #dc2626; font-size: 1.15rem;"></i>
+            </div>
+            <div style="min-width: 0;">
+              <div style="font-size: 0.84rem; font-weight: 700; color: #1e293b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                ${escapeHtml(asg.fileName || 'Assignment_Spec.pdf')}
+              </div>
+              <div style="font-size: 0.72rem; color: #64748b; font-weight: 500;">
+                ${escapeHtml(asg.fileSize || 'PDF Document')} &bull; Course Specification
+              </div>
+            </div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+            <a href="${escapeHtml(asg.fileUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline" style="padding: 5px 12px; font-size: 0.76rem; font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; gap: 5px; color: #0284c7; border-color: #0284c7;" title="Open document in browser tab">
+              <i class="fa-solid fa-arrow-up-right-from-square"></i> Open
+            </a>
+            <a href="${escapeHtml(asg.fileUrl.startsWith('/api/') ? asg.fileUrl + (asg.fileUrl.includes('?') ? '&' : '?') + 'download=1' : asg.fileUrl)}" download="${escapeHtml(asg.fileName || 'assignment_spec.pdf')}" class="btn btn-outline" style="padding: 5px 12px; font-size: 0.76rem; font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; gap: 5px; color: #0d9488; border-color: #0d9488;" title="Download assignment document">
+              <i class="fa-solid fa-download"></i> Download
+            </a>
+          </div>
+        </div>
+      ` : '';
+
+      const rubricFileLink = asg.rubricFileUrl ? `
+        <div style="margin-top: 6px;">
+          <a href="${escapeHtml(asg.rubricFileUrl)}" target="_blank" rel="noopener noreferrer" style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.76rem; color: #0284c7; text-decoration: none; font-weight: 600;">
+            <i class="fa-solid fa-file-contract"></i> Attached Rubric Document: ${escapeHtml(asg.rubricFileName || 'rubric_file')}
+          </a>
+        </div>
+      ` : '';
+
+      const rubricContent = (asg.rubric || asg.rubricFileUrl) ? `
+        <details style="margin-top: 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 6px 10px; font-size: 0.78rem;">
+          <summary style="font-weight: 700; color: #0284c7; cursor: pointer; display: flex; align-items: center; gap: 6px;">
+            <i class="fa-solid fa-lock" style="font-size: 0.75rem;"></i>
+            <span>Hidden Socratic Rubric (Not visible to students)</span>
+          </summary>
+          ${rubricFileLink}
+          ${asg.rubric ? `<pre style="margin: 8px 0 0 0; white-space: pre-wrap; font-family: inherit; color: #334155; line-height: 1.45; font-size: 0.76rem;">${escapeHtml(asg.rubric)}</pre>` : ''}
+        </details>
+      ` : `
+        <div style="margin-top: 8px; font-size: 0.75rem; color: #94a3b8; font-style: italic;">
+          No custom rubric defined. Evaluated based on assignment text.
+        </div>
+      `;
+
+      return `
+        <div class="lecturer-card" style="margin-bottom: 14px; border-left: 4px solid #0284c7; position: relative;">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; margin-bottom: 8px;">
+            <div>
+              <span class="badge-status" style="font-size: 0.7rem; background: #e0f2fe; color: #0284c7; padding: 2px 8px; border-radius: 4px; font-weight: 700;">
+                ${escapeHtml(asg.courseId || 'CS101')}
+              </span>
+              <h4 style="margin: 4px 0 0 0; font-size: 1.05rem; font-weight: 700; color: #1e293b;">
+                ${escapeHtml(asg.title)}
+              </h4>
+            </div>
+
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span style="font-size: 0.75rem; color: #15803d; font-weight: 700; background: #f0fdf4; padding: 3px 8px; border-radius: 4px; border: 1px solid rgba(21, 128, 61, 0.2);">
+                <i class="fa-solid fa-circle-check" style="margin-right: 4px;"></i>Active
+              </span>
+              <span style="font-size: 0.75rem; color: #64748b; font-weight: 600; background: #f1f5f9; padding: 3px 8px; border-radius: 4px; border: 1px solid #e2e8f0;">
+                <i class="fa-regular fa-clock" style="margin-right: 4px;"></i>Due: ${escapeHtml(formattedDate)}
+              </span>
+              <button type="button" class="btn btn-outline" onclick="deleteLecturerAssignment('${escapeHtml(asg.id)}')" style="border-color: #ef4444; color: #ef4444; padding: 0.3rem 0.65rem; font-size: 0.76rem; font-weight: 700;" title="Delete assignment (removes from student screen immediately)">
+                <i class="fa-solid fa-trash-can"></i> Delete
+              </button>
+            </div>
+          </div>
+
+          ${fileBadge}
+          ${rubricContent}
+        </div>
+      `;
+    }).join('');
+
+  } catch (err) {
+    console.warn('[LecturerAssignments] Failed to load assignments:', err.message);
+  }
+}
+
+// Make loadLecturerAssignments globally available for view switching
+window.loadLecturerAssignments = loadLecturerAssignments;
+
+async function deleteLecturerAssignment(id) {
+  if (!confirm('Are you sure you want to delete this assignment? It will be removed immediately from both the lecturer cockpit and all student screens.')) {
+    return;
+  }
+
+  try {
+    const res = await fetch(`/api/assignment/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || 'Failed to delete assignment');
+    }
+    loadLecturerAssignments();
+  } catch (err) {
+    alert('Error deleting assignment: ' + err.message);
+  }
 }

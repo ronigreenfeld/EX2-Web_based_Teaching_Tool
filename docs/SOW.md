@@ -24,6 +24,7 @@ Develop, test, and demonstrate a lightweight, web-based classroom teaching suite
 | **WBS-06** | Persistent Course Forum | SQLite3 persistence for lecture Q&A threads and poll summaries; client-side IndexedDB caching enabling offline study and asynchronous post-lecture review. |
 | **WBS-07** | Multimodal Lecture Summarizer | Post-session AI engine utilizing the Google Gemini Multimodal API (`gemini-3.5-flash-lite`); cross-references 3-5 minute lecture recordings with timestamped student questions to output a 5-part structured JSON report. |
 | **WBS-08** | Classroom Demonstration Protocol | 10-minute end-to-end verification walkthrough proving room setup, in-room presence verification vs. closed-door spoof rejection, live student polling, Q&A moderation, and spreadsheet export. |
+| **WBS-09** | Socratic Assignment Reviewer (`LLMReviewEngine`) | Pre-submission draft evaluation engine using Google Gemini (`gemini-3.5-flash-lite`); processes repository `.zip` archives (in-memory extraction with directory blacklist) and mathematical `.pdf` documents; evaluates against hidden instructor rubrics, computing an integer `readiness_score` (1-10) and Socratic guidance without disclosing solutions or code fixes. |
 
 ### Out-of-Scope (Explicit Project Exclusions):
 * **Biometric Surveillance:** Explicitly excludes facial recognition, fingerprint scanning, or personal biometric identification.
@@ -31,7 +32,7 @@ Develop, test, and demonstrate a lightweight, web-based classroom teaching suite
 * **Native App Store Distribution:** Eliminates dependencies on Apple App Store or Google Play Store approval pipelines; platform operates entirely within standard mobile web browsers.
 * **Proprietary Hardware Beacons:** Excludes physical Bluetooth Low Energy (BLE) transmitters, ultrasound emitters, or specialized room hardware.
 * **Deep LMS Vendor Lock-In:** Focuses on open, universal spreadsheet data exchange (`.xlsx` and `.csv`) rather than proprietary LMS API dependencies.
-* **Phase 3 Stubs:** Automated assignment code analysis and rubric grading (`LLMReviewEngine`) are maintained as architectural stubs for future development.
+* **Automated Final Grading:** The platform delivers formative, pre-submission Socratic feedback exclusively; final summative grading, credit recording, and official gradebook determination remain strictly with the human instructor.
 
 ---
 
@@ -44,7 +45,7 @@ Develop, test, and demonstrate a lightweight, web-based classroom teaching suite
 | **M3** | Technical Feasibility & DSP Survey | Empirical acoustic benchmarks and mobile platform constraints (`TECH_SURVEY.md`). | **Complete** |
 | **M4** | Use Cases & User Journeys | Step-by-step action-oriented user interaction workflows (`USE_CASES.md`). | **Complete** |
 | **M5** | System Architecture & LLD | Component topology, class diagrams, sequence flows, and schemas (`ARCHITECTURE.md`). | **Complete** |
-| **M6** | Testing Strategy & QA Suite | Requirement traceability matrix and 43 passing automated test suites (`TESTING_STRATEGY.md`). | **Complete** |
+| **M6** | Testing Strategy & QA Suite | Requirement traceability matrix and 56 passing automated test suites (`TESTING_STRATEGY.md`). | **Complete** |
 | **M7** | Working Demonstration Web Application | End-to-end operational software stack running locally on Node.js and modern browsers. | **Complete** |
 | **M8** | Live Classroom Demonstration | 10-minute live demonstration evaluating multi-device attendance, polling, and AI summarization. | **Ready** |
 
@@ -65,3 +66,4 @@ Develop, test, and demonstrate a lightweight, web-based classroom teaching suite
 | **RSK-09** | Q&A Upvote Spam & Ballot Stuffing | Medium | Cryptographic client token validation restricts each connected student to a single upvote per question with monotonic counter validation. |
 | **RSK-10** | Concurrent Poll Ingestion Race Conditions | Medium | In-memory atomic counters in PollEngine enforce single-vote constraints per student token with synchronized timestamp checks. |
 | **RSK-11** | Pace Meter Peer Bias & Pressure | Low | Pace feedback is 100% anonymous, visible exclusively to the instructor, and automatically decays to baseline over a 5-minute rolling window. |
+| **RSK-12** | Excessive Archive Payloads & Code Bloat | Medium | In-memory ZIP extraction inspects central directory headers; skips dependency trees (`node_modules`, `venv`, `.git`) and binary assets, enforcing a 400 KB text extraction budget. |

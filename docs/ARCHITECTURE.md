@@ -37,8 +37,10 @@ flowchart TD
             PQ["PollAndQuizEngine<br/>(Live Polls, Word Clouds, Distribution Aggregation)"]
             PM["PaceMeterController<br/>(5-Minute Rolling Exponential Decay)"]
         end
-        subgraph ModPostSession ["Post-Session Analytics"]
+        subgraph ModAI ["Pedagogical & Post-Session AI"]
             VS["MLVideoSummarizer<br/>(Google Gemini Multimodal Synthesis)"]
+            AM["AssignmentManager<br/>(CRUD Lifecycle, Spec Files, Hidden Rubrics)"]
+            LRE["LLMReviewEngine<br/>(AdmZip Blacklist Extraction & Socratic Review)"]
         end
     end
 
@@ -54,7 +56,7 @@ flowchart TD
     SEC --- CoreEngine
     SC --> ModAttendance
     SC --> ModEngagement
-    SC --> ModPostSession
+    SC --> ModAI
     SC --> DB
 ```
 
@@ -79,6 +81,7 @@ flowchart TD
 | **Server** | `DeviceBindingService` | Security controller: enforces a single active JWT device token per student ID to prevent proxy attendance delegation. |
 | **Server** | `PushDispatcher` | RFC 8292 VAPID service: broadcasts high-priority push events to wake sleeping mobile service workers during checkpoints. |
 | **Server** | `SpreadsheetExporter` | Data compiler: formats combined attendance rosters, quiz performance, and timestamp logs into `.xlsx` and `.csv` workbooks. |
+| **Server** | `LLMReviewEngine` | Pre-submission draft reviewer using Google Gemini (`@google/genai`, `gemini-3.5-flash-lite`). Evaluates student repository archives (.zip) via in-memory extraction with strict blacklist/whitelist filtering, and PDF documents via Gemini File API against assignment requirements and hidden rubrics; returns integer `readiness_score` (1-10) and Socratic hints without disclosing code solutions. |
 
 ---
 
@@ -164,12 +167,18 @@ classDiagram
         +evaluateWaterfall(stage1Payload: Object, stage2Payload: Object, hostBufferSlice: Object) Object
     }
 
+    class LLMReviewEngine {
+        +processZipSubmission(zipInput: Buffer|string) string
+        +evaluateSubmission(fileData: Buffer|string, fileType: string, assignmentText: string, hiddenRubric: string) ReviewOutput
+    }
+
     SessionCoordinator *-- QABackchannelManager
     SessionCoordinator *-- PollAndQuizEngine
     SessionCoordinator *-- PaceMeterController
     SessionCoordinator *-- RollingBufferManager
     SessionCoordinator ..> AcousticComparator
     SessionCoordinator ..> MLVideoSummarizer
+    SessionCoordinator ..> LLMReviewEngine
     QABackchannelManager *-- QuestionItem
     PollAndQuizEngine *-- PollSession
 ```
@@ -283,9 +292,116 @@ sequenceDiagram
     SC->>Host: WebSocket Update: Roster updated live on Lecturer Cockpit
 ```
 
+### 4.5 Pre-Submission Socratic Assignment Review Workflow (FR-16)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Student as Student PWA
+    participant Client as StudentAppClient
+    participant Server as REST API (/api/assignment/review)
+    participant Engine as LLMReviewEngine
+    participant AdmZip as In-Memory Zip Parser
+    participant Gemini as Google Gemini API (gemini-3.5-flash-lite)
+
+    Note over Student, Client: Student navigates to Task Draft Review
+    Student->>Client: Selects draft submission (repository.zip or report.pdf)
+    Client->>Server: HTTP POST /api/assignment/review (Multipart Form Data)
+    Server->>Engine: evaluateSubmission(filePath, ext, assignmentText, hiddenRubric)
+
+    alt Submission is ZIP Archive
+        Engine->>AdmZip: Parse buffer; filter blacklist (node_modules, .git, venv) & whitelist code (.py, .java, .js)
+        AdmZip-->>Engine: Concatenated source code string
+        Engine->>Gemini: generateContent(systemInstruction=SocraticTutor, textPart)
+    else Submission is PDF Document
+        Engine->>Gemini: files.upload(file, application/pdf)
+        Gemini-->>Engine: fileUri reference
+        Engine->>Gemini: generateContent(systemInstruction=SocraticTutor, fileDataPart)
+        Engine->>Gemini: files.delete(fileName)
+    end
+
+    Gemini-->>Engine: Structured JSON (readiness_score, missing_requirements, common_pitfalls, socratic_hints)
+    Engine-->>Server: Sanitized JSON payload
+    Server-->>Client: HTTP 200 OK: { success: true, review }
+    Client->>Student: Renders Readiness Score (1-10), Missing Items, Pitfalls, & Socratic Hints
+```
+
 ---
 
-## 5. Event Payload Definitions
+## 5. Pre-Submission Assignment Review Pipeline (`LLMReviewEngine`)
+
+The `LLMReviewEngine` enables autonomous, pre-submission formative assessment of student codebases and mathematical proofs prior to final grading. It enforces strict resource safety boundaries and pedagogical guardrails.
+
+### 5.1 Ingestion & Evaluation Pipeline Flowchart
+
+```mermaid
+flowchart TD
+    subgraph SubmissionIngestion ["1. Draft Ingestion Tier"]
+        Upload["Client POST /api/assignment/:id/review<br/>(Multer Ingestion, Max 350MB)"]
+        CheckExt{"Format Check"}
+    end
+
+    subgraph ZipExtraction ["2. In-Memory Archive Extraction (AdmZip)"]
+        ParseHeaders["Parse Central Directory Headers<br/>(Zero Full Decompression)"]
+        FilterEntries["Iterate Archive Entries"]
+        DirBlacklist{"Directory Blacklist?<br/>.git, node_modules, venv,<br/>build, target, .idea, .vscode"}
+        ExtWhitelist{"Whitelisted Code Ext?<br/>.py, .java, .cpp, .c, .h,<br/>.js, .ts, .html, .css, .md"}
+        ExtractText["Decompress Entry Text<br/>(Budget: Max 100KB/file)"]
+        ConcatCode["Assemble Concatenated Payload<br/>(Budget: Max 400KB total)"]
+    end
+
+    subgraph PdfIngestion ["2b. Multimodal PDF Processing"]
+        GeminiUpload["Upload to Gemini File API<br/>(application/pdf)"]
+        PdfUri["Obtain Active File URI Reference"]
+        GeminiDelete["Automatic File API Cleanup<br/>(files.delete upon completion)"]
+    end
+
+    subgraph SocraticEngine ["3. Socratic Pedagogical Evaluation"]
+        RubricInject["Inject Assignment Specs &<br/>Hidden Instructor Rubric"]
+        PromptGuard["Apply Socratic Tutor System Instructions<br/>(Strictly No Code Fixes / Solutions)"]
+        GeminiQuery["Google Gemini API Query<br/>(gemini-3.5-flash-lite)"]
+        JsonParse["Parse & Validate JSON Schema<br/>(Clamp readiness_score 1..10)"]
+        Dispatch["HTTP 200: Stream Socratic Checklist to Student PWA"]
+    end
+
+    Upload --> CheckExt
+    CheckExt -->|ZIP Archive| ParseHeaders
+    CheckExt -->|PDF Document| GeminiUpload
+
+    ParseHeaders --> FilterEntries
+    FilterEntries --> DirBlacklist
+    DirBlacklist -->|Yes - Skip| FilterEntries
+    DirBlacklist -->|No| ExtWhitelist
+    ExtWhitelist -->|No - Skip Binary| FilterEntries
+    ExtWhitelist -->|Yes| ExtractText
+    ExtractText --> ConcatCode
+    ConcatCode --> RubricInject
+
+    GeminiUpload --> PdfUri
+    PdfUri --> RubricInject
+
+    RubricInject --> PromptGuard
+    PromptGuard --> GeminiQuery
+    GeminiQuery --> JsonParse
+    JsonParse --> GeminiDelete
+    JsonParse --> Dispatch
+```
+
+### 5.2 Technical Specifications & Guardrails
+
+| Parameter | Specification | Engineering Justification |
+| :--- | :--- | :--- |
+| **Max Upload Size** | 350 MB | Accommodates large university repositories containing sample datasets, test assets, and git histories. |
+| **Directory Blacklist** | `.git`, `node_modules`, `venv`, `.venv`, `__pycache__`, `build`, `target`, `bin`, `obj`, `dist`, `.idea`, `.vscode`, `vendor` | Prevents denial-of-service and RAM exhaustion by skipping dependency trees and git commit packs. |
+| **Code Whitelist** | `.py`, `.java`, `.cpp`, `.c`, `.h`, `.hpp`, `.cs`, `.html`, `.css`, `.js`, `.ts`, `.md`, `.txt`, `.json`, `.sql`, `.sh`, `.kt`, `.rs`, `.go` | Restricts analyzed content to actual student-written logic, documentation, and configuration. |
+| **Text Budgets** | Max 100 KB per individual file; Max 400 KB total concatenated payload | Guarantees sub-second processing and prevents Gemini token window overflow. |
+| **Multimodal PDF Engine** | Google Gemini File API (`@google/genai`) | Native document parsing for mathematical proofs, derivations, and circuit schematics without local OCR dependencies. |
+| **Hidden Rubric Isolation** | Server-side sanitization (`sanitizeAssignment`) | Hidden grading criteria and rubric files are stripped from all student-facing API endpoints. |
+| **Pedagogical Guardrail** | Socratic System Instruction | LLM is explicitly forbidden from generating code corrections or solving homework tasks; outputs guiding questions only. |
+
+---
+
+## 6. Event Payload Definitions
 
 ### Interactive Q&A Event (`question_posted`):
 ```json
@@ -350,3 +466,20 @@ sequenceDiagram
   "extracted_glossary": ["Term1", "Term2"]
 }
 ```
+
+### Pre-Submission Assignment Review Payload (FR-16):
+```json
+{
+  "readiness_score": 7,
+  "missing_requirements": [
+    "Array of missing deliverables, e.g., 'No README found'"
+  ],
+  "common_pitfalls_found": [
+    "Array of logical errors, unhandled edge cases, or antipatterns detected"
+  ],
+  "socratic_hints": [
+    "Array of guiding questions to help the student think, without giving the final answer"
+  ]
+}
+```
+*Note: `readiness_score` is an integer from 1 to 10 representing how close the draft is to completion.*

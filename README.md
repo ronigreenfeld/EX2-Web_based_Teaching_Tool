@@ -19,10 +19,11 @@
 
 ## 1. Executive Summary
 
-EduFlow unifies university lecture operations within a single, cohesive web session accessed via a 4-digit PIN. The platform replaces fragmented, third-party classroom utilities with two integrated capabilities:
+EduFlow unifies university lecture operations within a single, cohesive web session accessed via a 4-digit PIN. The platform replaces fragmented, third-party classroom utilities with four integrated capabilities:
 1. **Mathematical In-Room Presence Proof:** Verifies whether student devices occupy the exact acoustic environment of the lecturer without continuous tracking or biometric surveillance.
 2. **Real-Time Interactive Engagement:** Synchronous backchannel Q&A with peer upvoting, 30-second comprehension micro-polls with live animated charts, dynamic icebreaker word clouds, and silent lecture pace feedback.
 3. **Post-Session Multimodal Summarization:** Cross-references recorded lecture audio/video with time-stamped student interactions using Google Gemini to extract actionable pedagogical insights.
+4. **Socratic Pre-Submission Assignment Review:** Evaluates student draft code repositories (.zip) and mathematical proofs (.pdf) against assignment specifications and hidden instructor rubrics, computing a 1-10 readiness score and guiding feedback without disclosing solutions.
 
 ---
 
@@ -49,6 +50,12 @@ EduFlow unifies university lecture operations within a single, cohesive web sess
   4. **Action Items:** Specific follow-ups and code examples to address unresolved student queries.
   5. **Extracted Glossary:** Essential technical terms introduced during the session.
 
+### Pillar 4: Socratic Pre-Submission Assignment Review Engine
+* **In-Memory Archive Decompression:** Ingests student repository submissions (.zip, up to 350MB) and reads central headers in-memory via AdmZip, filtering out heavy directories (`.git`, `node_modules`, `venv`, `build`, `target`) and binary files.
+* **Multimodal Document Ingestion:** Directly ingests mathematical derivations and proof submissions (.pdf) through the Gemini File API.
+* **Hidden Instructor Rubrics:** Incorporates instructor-defined grading criteria (text or uploaded document) that remain 100% hidden from student clients.
+* **Socratic Pedagogical Guardrails:** Outputs an integer `readiness_score` (1-10), missing requirements checklist, and common pitfall warnings. The LLM acts strictly as a Socratic tutor—posing guiding questions and never writing code fixes.
+
 ---
 
 ## 3. Technology Stack
@@ -60,7 +67,8 @@ EduFlow unifies university lecture operations within a single, cohesive web sess
 | **Realtime Transport** | Socket.io (WebSocket / HTTPS) | Sub-100ms bidirectional event streaming, room multiplexing, and state broadcast. |
 | **Digital Signal Processing** | HTML5 Web Audio API | Client-side 512-bin FFT computation and frequency extraction (`echoCancellation: false`). |
 | **Backend Core** | Node.js (v18+) | Event coordinator, 25-second rolling buffer manager, and acoustic validation engine. |
-| **Post-Session AI** | Google Gemini Multimodal API (`@google/genai`) | Automated video and Q&A synthesis via `gemini-3.5-flash-lite`. |
+| **Archive Processing** | AdmZip | In-memory ZIP parsing with directory blacklists and whitelist text extraction. |
+| **Post-Session & Socratic AI** | Google Gemini API (`@google/genai`) | Automated video summarization and pre-submission assignment review via `gemini-3.5-flash-lite`. |
 | **Persistence** | SQLite3 & IndexedDB | Server-side lecture history archive and client-side offline store-and-forward queue. |
 | **Data Reporting** | SheetJS (xlsx) | Client-side generation of audit-compliant `.xlsx` and `.csv` gradebook spreadsheets. |
 
@@ -72,9 +80,9 @@ Detailed engineering documentation structured in accordance with IEEE 830 standa
 
 * [Software Requirements Specification (SRS.md)](./docs/SRS.md): Comprehensive functional requirements (FR-01 through FR-16), non-functional constraints, and edge-case handling.
 * [System Architecture & Low-Level Design (ARCHITECTURE.md)](./docs/ARCHITECTURE.md): Component topology, acoustic pipeline data flow, class diagrams, sequence flows, and payload definitions.
-* [Use Cases & User Journeys (USE_CASES.md)](./docs/USE_CASES.md): Action-oriented, step-by-step user interaction scenarios (UC-01 through UC-16).
+* [Use Cases & User Journeys (USE_CASES.md)](./docs/USE_CASES.md): Action-oriented, step-by-step user interaction scenarios (UC-01 through UC-17).
 * [Statement of Work (SOW.md)](./docs/SOW.md): Project objectives, scope boundaries, contractual deliverables, risk management, and milestone roadmap.
-* [Testing Strategy & QA (TESTING_STRATEGY.md)](./docs/TESTING_STRATEGY.md): Requirement traceability matrix, unit test suites (43 passing automated tests), and acoustic validation vectors.
+* [Testing Strategy & QA (TESTING_STRATEGY.md)](./docs/TESTING_STRATEGY.md): Requirement traceability matrix, unit test suites (56 passing automated tests), and acoustic validation vectors.
 * [Technical Survey & Feasibility (TECH_SURVEY.md)](./docs/TECH_SURVEY.md): Experimental DSP benchmarks, ambient noise evaluations, and hardware compatibility assessments.
 
 ---
@@ -100,7 +108,7 @@ Detailed engineering documentation structured in accordance with IEEE 830 standa
 # 1. Install project dependencies
 npm install
 
-# 2. Execute automated test suite (43/43 tests must pass)
+# 2. Execute automated test suite (56/56 tests must pass)
 npm test
 
 # 3. Start local development server

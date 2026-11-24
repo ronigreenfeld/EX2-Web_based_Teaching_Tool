@@ -35,6 +35,10 @@
         <i class="fa-solid fa-clipboard-user"></i>
         <span>Attendance Roster</span>
       </li>
+      <li class="lecturer-nav-item" data-view="assignments" onclick="switchView('assignments')">
+        <i class="fa-solid fa-file-pen"></i>
+        <span>Assignments</span>
+      </li>
       <li class="lecturer-nav-item" data-view="ai-analysis" onclick="switchView('ai-analysis')">
         <i class="fa-solid fa-wand-magic-sparkles"></i>
         <span>Post-Lecture AI</span>
@@ -541,7 +545,118 @@
 
     </div>
 
-    <!-- VIEW 3: Post-Lecture AI Analysis (Video Summarizer) -->
+    <!-- VIEW 3: Course Assignments Management (Pre-Submission Socratic Studio) -->
+    <div id="view-assignments" class="lecturer-view-content">
+
+      <!-- Top Header Card -->
+      <div class="lecturer-card" style="margin-bottom: 1.2rem; border-top: 4px solid #0d9488;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+          <div>
+            <h3 style="margin: 0; font-size: 1.2rem; color: #1e293b; font-weight: 700;">
+              <i class="fa-solid fa-file-pen" style="color: #0d9488;"></i> Course Assignments &amp; Socratic Rubrics
+            </h3>
+            <p style="margin: 4px 0 0 0; font-size: 0.84rem; color: #64748b;">
+              Publish course assignments with specification files, due dates, and hidden grading rubrics for student AI draft evaluations.
+            </p>
+          </div>
+          <button id="toggleCreateAssignmentBtn" class="btn-student-teal" style="width: auto; padding: 0.5rem 1rem; font-size: 0.85rem; font-weight: 700;">
+            <i class="fa-solid fa-plus"></i> New Assignment
+          </button>
+        </div>
+      </div>
+
+      <!-- Assignment Creation Card (Hidden by default, toggled with button) -->
+      <div id="createAssignmentCard" class="lecturer-card" style="display: none; margin-bottom: 1.4rem; border-left: 4px solid #0d9488; background: #ffffff;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid #e2e8f0;">
+          <h4 style="margin: 0; font-size: 1rem; color: #1e293b; font-weight: 700;">
+            <i class="fa-solid fa-circle-plus" style="color: #0d9488;"></i> Create &amp; Publish Assignment
+          </h4>
+          <button id="closeCreateAssignmentBtn" type="button" class="btn-student-outline" style="width: auto; padding: 0.2rem 0.5rem; font-size: 0.78rem;">
+            Cancel
+          </button>
+        </div>
+
+        <form id="createAssignmentForm">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 12px;">
+            <!-- Title -->
+            <div>
+              <label style="display: block; font-size: 0.8rem; font-weight: 700; color: #334155; margin-bottom: 4px;">
+                Assignment Title *
+              </label>
+              <input type="text" id="asgFormTitle" class="form-input" placeholder="e.g., Assignment 1: Sorting Algorithms" required style="width: 100%; box-sizing: border-box; font-size: 0.85rem;">
+            </div>
+
+            <!-- Due Date -->
+            <div>
+              <label style="display: block; font-size: 0.8rem; font-weight: 700; color: #334155; margin-bottom: 4px;">
+                Due Date &amp; Time *
+              </label>
+              <input type="datetime-local" id="asgFormDueDate" class="form-input" required style="width: 100%; box-sizing: border-box; font-size: 0.85rem;">
+            </div>
+          </div>
+
+          <!-- Assignment File Upload (Required Spec File) -->
+          <div style="margin-bottom: 12px;">
+            <label style="display: block; font-size: 0.8rem; font-weight: 700; color: #334155; margin-bottom: 4px;">
+              Assignment Specification File (Required PDF / ZIP / Doc) *
+            </label>
+            <input type="file" id="asgFormFile" class="form-input" accept=".pdf,.zip,.docx,.txt" required style="width: 100%; box-sizing: border-box; font-size: 0.82rem; padding: 6px;">
+            <span style="font-size: 0.72rem; color: #64748b;">Students will be able to view and download this specification file directly.</span>
+          </div>
+
+          <!-- Hidden Instructor Rubric (Open Text OR File Upload) -->
+          <div style="margin-bottom: 16px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+              <label style="font-size: 0.8rem; font-weight: 700; color: #334155;">
+                Hidden Grading Rubric &amp; Evaluation Criteria (Text or Document File)
+              </label>
+              <span style="font-size: 0.72rem; color: #0284c7; font-weight: 600;">
+                <i class="fa-solid fa-lock" style="margin-right: 3px;"></i> Hidden from students &bull; Used exclusively by Socratic AI
+              </span>
+            </div>
+            <textarea id="asgFormRubric" class="form-input" rows="3" placeholder="Option A: Write custom rubric criteria, required methods, corner cases, or point breakdown here..." style="width: 100%; box-sizing: border-box; font-size: 0.84rem; line-height: 1.45; font-family: inherit;"></textarea>
+            
+            <div style="margin-top: 8px;">
+              <label style="display: block; font-size: 0.75rem; font-weight: 600; color: #475569; margin-bottom: 3px;">
+                <i class="fa-solid fa-file-arrow-up" style="color: #0284c7; margin-right: 4px;"></i> Option B: Or Upload Rubric Document (.pdf, .txt, .docx, .md)
+              </label>
+              <input type="file" id="asgFormRubricFile" class="form-input" accept=".pdf,.docx,.txt,.md" style="width: 100%; box-sizing: border-box; font-size: 0.8rem; padding: 5px;">
+            </div>
+            <span style="font-size: 0.72rem; color: #64748b; display: block; margin-top: 4px;">
+              The Socratic AI tutor will use your rubric to evaluate student drafts without revealing solutions.
+            </span>
+          </div>
+
+          <div style="display: flex; justify-content: flex-end; gap: 8px;">
+            <button type="button" id="cancelAsgFormBtn" class="btn btn-outline" style="padding: 0.45rem 1rem; font-size: 0.85rem;">
+              Cancel
+            </button>
+            <button type="submit" id="submitAsgFormBtn" class="btn-student-teal" style="width: auto; padding: 0.45rem 1.2rem; font-size: 0.85rem; font-weight: 700;">
+              <i class="fa-solid fa-cloud-arrow-up"></i> Publish Assignment
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Published Assignments Section Header -->
+      <div style="display: flex; justify-content: space-between; align-items: center; margin: 1.4rem 0 0.8rem 0; padding-bottom: 6px; border-bottom: 1px solid #e2e8f0;">
+        <h4 style="margin: 0; font-size: 1.05rem; color: #1e293b; font-weight: 700;">
+          <i class="fa-solid fa-folder-tree" style="color: #0d9488; margin-right: 6px;"></i>
+          Active Course Assignments (<span id="lecturerAsgCountBadge">0</span>)
+        </h4>
+        <span style="font-size: 0.75rem; color: #64748b;">
+          Visible to students in their mobile app
+        </span>
+      </div>
+
+      <!-- Published Assignments List Container -->
+      <div id="lecturerAssignmentsContainer">
+        <!-- Dynamically rendered assignment cards -->
+      </div>
+
+    </div>
+
+    <!-- VIEW 4: Post-Lecture AI Analysis (Video Summarizer) -->
     <div id="view-ai-analysis" class="lecturer-view-content">
       <div class="lecturer-card" style="max-width: 900px; margin: 0 auto; border-top: 4px solid #a855f7;">
         <div class="lecturer-card-header">
@@ -745,6 +860,7 @@
     const workspaceTitles = {
       'live': 'Live Session Dashboard (Cockpit)',
       'roster': 'Attendance Roster & Reports',
+      'assignments': 'Course Assignments & Rubric Studio',
       'ai-analysis': 'Post-Lecture AI Video Summarizer'
     };
 
@@ -772,6 +888,11 @@
       const titleEl = document.getElementById('view-title');
       if (titleEl && workspaceTitles[viewId]) {
         titleEl.textContent = workspaceTitles[viewId];
+      }
+
+      // Automatically refresh active assignments when navigating to assignments view
+      if (viewId === 'assignments' && typeof window.loadLecturerAssignments === 'function') {
+        window.loadLecturerAssignments();
       }
 
       // Trigger window resize so Chart.js and audio canvas resize smoothly

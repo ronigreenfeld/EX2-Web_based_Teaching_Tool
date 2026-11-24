@@ -542,24 +542,218 @@
 
         <!-- 3.4 Bookmark 4: Homework & Reviews View -->
         <div id="view-homework" class="student-tab-view">
-          <div class="student-card" style="border-left: 4px solid #0284c7;">
-            <div class="student-card-title">
-              <i class="fa-solid fa-file-arrow-up" style="color: #0284c7;"></i> LLM Pre-Submission Review
-            </div>
-            <p style="font-size: 0.85rem; color: #64748b; line-height: 1.45; margin-bottom: 1rem;">
-              Upload your draft for autonomous AI evaluation based on the assignment rubric before final submission.
+          
+          <!-- Empty State (Shown when no assignments are published) -->
+          <div id="homeworkEmptyState" class="student-card" style="display: none; text-align: center; padding: 38px 18px;">
+            <i class="fa-solid fa-folder-open" style="font-size: 2.8rem; color: #cbd5e1; margin-bottom: 12px; display: block;"></i>
+            <h4 style="margin: 0 0 6px 0; font-size: 1.05rem; color: #475569; font-weight: 700;">No Assignments Available</h4>
+            <p style="margin: 0; font-size: 0.82rem; color: #94a3b8; line-height: 1.45;">
+              The instructor has not published any assignments for this course yet. When an assignment is released, you will be able to review your draft here.
             </p>
-            
-            <div style="border: 2px dashed #cbd5e1; border-radius: 8px; padding: 22px; text-align: center; margin: 12px 0; background: #f8fafc; cursor: pointer;">
-              <i class="fa-solid fa-cloud-arrow-up" style="font-size: 2.2rem; color: #94a3b8;"></i>
-              <p style="margin: 8px 0 0 0; font-size: 0.85rem; color: #475569; font-weight: 600;">Tap to select PDF or Code file</p>
-              <span style="font-size: 0.72rem; color: #94a3b8;">Max size: 15MB (.pdf, .py, .java, .js)</span>
-            </div>
-            
-            <button type="button" class="btn-student-teal" style="margin-top: 0.5rem;" onclick="alert('LLM Review Engine (FR-16 Stub): Pre-submission rubric review will be available upon assignment release.')">
-              <i class="fa-solid fa-wand-magic-sparkles"></i> Generate AI Feedback
-            </button>
           </div>
+
+          <!-- Active Homework Container (Shown when assignments exist) -->
+          <div id="homeworkActiveContainer">
+
+            <!-- 1. Compact Assignments List View (Fits 4-5 assignments with ZERO scrolling) -->
+            <div id="homeworkListView">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                <span style="font-size: 0.75rem; text-transform: uppercase; font-weight: 700; color: #64748b; letter-spacing: 0.5px;">
+                  Published Course Assignments (<span id="homeworkCountBadge">0</span>)
+                </span>
+                <span style="font-size: 0.7rem; color: #0d9488; font-weight: 600;">Tap to Open</span>
+              </div>
+
+              <!-- Compact List Items (Dynamically Populated) -->
+              <div id="studentAssignmentsListContainer" style="display: flex; flex-direction: column; gap: 8px;">
+                <!-- Dynamically rendered compact cards -->
+              </div>
+            </div>
+
+            <!-- 2. Dedicated Assignment Details & Submission View (Opens only on click) -->
+            <div id="homeworkDetailView" style="display: none;">
+
+              <!-- Back to List Button -->
+              <div style="margin-bottom: 10px;">
+                <button id="backToAssignmentsListBtn" type="button" class="btn-student-outline" style="width: auto; padding: 5px 12px; font-size: 0.76rem; font-weight: 700; display: inline-flex; align-items: center; gap: 6px;">
+                  <i class="fa-solid fa-arrow-left"></i> Back to Assignments List
+                </button>
+              </div>
+
+              <!-- Assignment Specification Card (Visible Requirements Only) -->
+              <div class="student-card" style="border-left: 4px solid #0284c7;">
+                <div class="student-card-header" style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
+                  <div>
+                    <span id="asgDisplayCourseBadge" class="badge-status" style="font-size: 0.68rem; background: #e0f2fe; color: #0284c7; padding: 2px 6px; border-radius: 4px; font-weight: 700;">CS101</span>
+                    <h3 id="asgDisplayTitle" style="margin: 4px 0 0 0; font-size: 0.98rem; font-weight: 700; color: #1e293b;">
+                      Assignment Title
+                    </h3>
+                  </div>
+                  <span id="asgDisplayDueDate" style="font-size: 0.72rem; color: #64748b; font-weight: 600; white-space: nowrap;">
+                    Due: --
+                  </span>
+                </div>
+
+                <!-- Assignment Specification File Box (Direct Open / Download) -->
+                <div id="asgSpecCard" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; margin-top: 6px;">
+                  <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                    <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
+                      <div style="width: 36px; height: 36px; border-radius: 8px; background: #fee2e2; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                        <i class="fa-solid fa-file-pdf" style="color: #dc2626; font-size: 1.15rem;"></i>
+                      </div>
+                      <div style="min-width: 0;">
+                        <div id="asgSpecFileName" style="font-size: 0.82rem; font-weight: 700; color: #1e293b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                          Assignment_Spec.pdf
+                        </div>
+                        <div id="asgSpecFileSize" style="font-size: 0.7rem; color: #64748b; font-weight: 500;">
+                          Official Assignment Document
+                        </div>
+                      </div>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+                      <a id="asgSpecOpenBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn-student-outline" style="width: auto; padding: 5px 10px; font-size: 0.74rem; font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; color: #0284c7; border-color: #0284c7;" title="Open assignment document in browser tab">
+                        <i class="fa-solid fa-arrow-up-right-from-square"></i> Open
+                      </a>
+                      <a id="asgSpecDownloadBtn" href="#" download class="btn-student-outline" style="width: auto; padding: 5px 10px; font-size: 0.74rem; font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; color: #0d9488; border-color: #0d9488;" title="Download assignment document">
+                        <i class="fa-solid fa-download"></i> Download
+                      </a>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Fallback description when no file attached -->
+                <p id="asgDisplayDescription" style="display: none; font-size: 0.8rem; color: #475569; line-height: 1.45; margin-top: 8px; margin-bottom: 0;">
+                </p>
+              </div>
+
+              <!-- Task Draft Review Upload Card -->
+              <div id="assignmentUploadCard" class="student-card" style="border-left: 4px solid #0d9488;">
+                <div class="student-card-title">
+                  <i class="fa-solid fa-wand-magic-sparkles" style="color: #0d9488;"></i> Task Draft Review (Socratic AI)
+                </div>
+                <p style="font-size: 0.82rem; color: #64748b; line-height: 1.4; margin-bottom: 0.75rem;">
+                  Upload your draft for autonomous pedagogical evaluation before final submission. The AI will guide your thinking without revealing code solutions.
+                </p>
+
+                <!-- Drop Zone for PDF or ZIP -->
+                <input type="file" id="assignmentFileInput" accept=".pdf,.zip" style="display: none;">
+                <div id="assignmentDropZone" style="border: 2px dashed #cbd5e1; border-radius: 8px; padding: 18px 12px; text-align: center; margin: 8px 0; background: #f8fafc; cursor: pointer; transition: all 0.2s ease;">
+                  <i id="assignmentUploadIcon" class="fa-solid fa-cloud-arrow-up" style="font-size: 2rem; color: #94a3b8; margin-bottom: 6px; display: block;"></i>
+                  <p id="assignmentUploadText" style="margin: 0; font-size: 0.84rem; color: #334155; font-weight: 600;">
+                    Tap to upload PDF or repository ZIP
+                  </p>
+                  <span id="assignmentUploadSubtext" style="font-size: 0.72rem; color: #94a3b8; display: block; margin-top: 2px;">
+                    Supported: .pdf and .zip archives (Max 350MB)
+                  </span>
+                </div>
+
+                <div style="margin: -2px 0 10px 0; font-size: 0.72rem; color: #64748b; line-height: 1.4; background: #f1f5f9; padding: 6px 10px; border-radius: 6px; border: 1px solid #e2e8f0;">
+                  <i class="fa-solid fa-circle-info" style="color: #0284c7; margin-right: 4px;"></i>
+                  <strong>Tip for large code repositories:</strong> Heavy folders (.git, node_modules, build artifacts, large datasets) are safely and automatically excluded during AI analysis.
+                </div>
+
+                <!-- Selected File Indicator Bar (Hidden initially) -->
+                <div id="assignmentSelectedFileBar" style="display: none; background: #e0f2fe; border: 1px solid #bae6fd; border-radius: 6px; padding: 6px 10px; margin-bottom: 8px; align-items: center; justify-content: space-between; font-size: 0.78rem;">
+                  <div style="display: flex; align-items: center; gap: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    <i class="fa-solid fa-file-lines" style="color: #0284c7;"></i>
+                    <span id="assignmentSelectedFileName" style="font-weight: 600; color: #0369a1;">filename.zip</span>
+                    <span id="assignmentSelectedFileSize" style="color: #64748b; font-size: 0.72rem;">(120 KB)</span>
+                  </div>
+                  <button id="assignmentClearFileBtn" type="button" style="background: none; border: none; color: #ef4444; cursor: pointer; font-size: 0.85rem; padding: 0 4px;" title="Remove file">&times;</button>
+                </div>
+
+                <button type="button" id="submitAssignmentReviewBtn" class="btn-student-teal" style="width: 100%; padding: 10px 14px; font-weight: 700; margin-top: 4px;">
+                  <i class="fa-solid fa-wand-magic-sparkles"></i> Get Socratic AI Feedback
+                </button>
+
+                <!-- Mandatory GitHub ZIP Instructions Note -->
+                <p style="font-size: 0.74rem; color: #64748b; line-height: 1.45; margin-top: 10px; margin-bottom: 0; background: #f1f5f9; padding: 8px 10px; border-radius: 6px; border: 1px solid #e2e8f0; text-align: left;">
+                  <i class="fa-solid fa-circle-info" style="color: #0284c7; margin-right: 4px;"></i>
+                  <strong>Note:</strong> If submitting a code assignment, please download your repository as a ZIP directly from GitHub (ensure it is Public if a link is required later) and upload the ZIP here.
+                </p>
+              </div>
+
+              <!-- Loading Indicator (Hidden initially) -->
+              <div id="assignmentReviewLoading" class="student-card" style="display: none; text-align: center; padding: 24px 16px;">
+                <div style="display: inline-block; width: 36px; height: 36px; border: 3px solid #cbd5e1; border-top-color: #0d9488; border-radius: 50%; animation: spin 1s infinite linear; margin-bottom: 12px;"></div>
+                <h4 style="margin: 0 0 6px 0; font-size: 0.95rem; color: #1e293b; font-weight: 700;">Evaluating Draft Submission...</h4>
+                <p style="margin: 0; font-size: 0.78rem; color: #64748b; line-height: 1.4;">
+                  Socratic AI is verifying deliverables against rubric specifications without revealing code solutions.
+                </p>
+              </div>
+
+              <!-- Socratic Review Results Display (Hidden initially) -->
+              <div id="assignmentReviewResults" class="student-card" style="display: none; border-top: 4px solid #0d9488; padding: 16px;">
+                
+                <!-- Header & Readiness Score Badge -->
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid #e2e8f0;">
+                  <div>
+                    <span style="font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.5px; color: #64748b; font-weight: 700;">
+                      Socratic Feedback
+                    </span>
+                    <h3 style="margin: 2px 0 0 0; font-size: 1.05rem; font-weight: 700; color: #1e293b;">
+                      Draft Evaluation Report
+                    </h3>
+                  </div>
+                  <div style="text-align: right;">
+                    <div id="assignmentReadinessBadge" style="display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-weight: 800; font-size: 0.88rem; background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd;">
+                      <span>Readiness:</span>
+                      <span id="assignmentReadinessScoreVal">7</span><span>/10</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Readiness Progress Bar -->
+                <div style="width: 100%; height: 8px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin-bottom: 14px;">
+                  <div id="assignmentReadinessBar" style="width: 70%; height: 100%; background: #0d9488; transition: width 0.4s ease;"></div>
+                </div>
+
+                <!-- 1. Missing Requirements Section -->
+                <div style="margin-bottom: 12px;">
+                  <h5 style="margin: 0 0 6px 0; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.5px; color: #dc2626; font-weight: 700; display: flex; align-items: center; gap: 6px;">
+                    <i class="fa-solid fa-triangle-exclamation"></i> Missing Requirements
+                  </h5>
+                  <div id="assignmentMissingContainer" style="background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; padding: 8px 10px;">
+                    <ul id="assignmentMissingList" style="margin: 0; padding-left: 18px; font-size: 0.78rem; color: #991b1b; line-height: 1.45;">
+                      <!-- Dynamically rendered -->
+                    </ul>
+                  </div>
+                </div>
+
+                <!-- 2. Common Pitfalls Found Section -->
+                <div style="margin-bottom: 12px;">
+                  <h5 style="margin: 0 0 6px 0; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.5px; color: #d97706; font-weight: 700; display: flex; align-items: center; gap: 6px;">
+                    <i class="fa-solid fa-bug"></i> Common Pitfalls Detected
+                  </h5>
+                  <div id="assignmentPitfallsContainer" style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 8px 10px;">
+                    <ul id="assignmentPitfallsList" style="margin: 0; padding-left: 18px; font-size: 0.78rem; color: #92400e; line-height: 1.45;">
+                      <!-- Dynamically rendered -->
+                    </ul>
+                  </div>
+                </div>
+
+                <!-- 3. Socratic Hints Section -->
+                <div style="margin-bottom: 14px;">
+                  <h5 style="margin: 0 0 6px 0; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.5px; color: #0284c7; font-weight: 700; display: flex; align-items: center; gap: 6px;">
+                    <i class="fa-solid fa-lightbulb"></i> Socratic Guiding Questions
+                  </h5>
+                  <p style="margin: 0 0 6px 0; font-size: 0.74rem; color: #64748b; font-style: italic;">
+                    Reflect on these questions to deduce the solution independently:
+                  </p>
+                  <div id="assignmentHintsContainer" style="background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 6px; padding: 8px 10px;">
+                    <ul id="assignmentHintsList" style="margin: 0; padding-left: 18px; font-size: 0.78rem; color: #0369a1; line-height: 1.45;">
+                      <!-- Dynamically rendered -->
+                    </ul>
+                  </div>
+                </div>
+
+                <!-- Action Button to Review Another Draft -->
+                <button type="button" id="assignmentReviewAgainBtn" class="btn-student-outline" style="width: 100%; font-size: 0.84rem; padding: 8px 12px;">
+                  <i class="fa-solid fa-rotate-left"></i> Review Another Draft
+                </button>
+              </div>
+
+            </div><!-- /homeworkDetailView -->
 
           <!-- Active Poll Status Notice -->
           <div class="student-card" style="background: #f8fafc;">
@@ -687,6 +881,8 @@
         qaContent.style.display = 'block';
       } else if (tabId === 'attendance' && attContent) {
         attContent.style.display = 'block';
+      } else if (tabId === 'homework' && typeof loadStudentAssignments === 'function') {
+        loadStudentAssignments();
       }
     }
 
