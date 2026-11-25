@@ -928,18 +928,16 @@ async function triggerCheckpoint() {
     durationSeconds: checkpointDurationSec
   });
 
-  // Schedule Harmonic Beacon Chime twice (at 12.0s and 20.0s) so late-joining Stage 2 students also catch it
+  // Schedule a single Harmonic Beacon Chime at 20.0s so it doesn't disrupt the lecture
   beaconChimeTimeouts.forEach(t => clearTimeout(t));
   beaconChimeTimeouts = [];
   const chimeToggle = document.getElementById('beaconChimeToggle');
   const isChimeEnabled = chimeToggle ? chimeToggle.checked : true;
   if (isChimeEnabled) {
-    [12000, 20000].forEach((delayMs) => {
-      const tId = setTimeout(() => {
-        dspClient.playAcousticBeacon(activeBeaconFreqs, 750);
-      }, delayMs);
-      beaconChimeTimeouts.push(tId);
-    });
+    const tId = setTimeout(() => {
+      dspClient.playAcousticBeacon(activeBeaconFreqs, 750);
+    }, 20000);
+    beaconChimeTimeouts.push(tId);
   }
 
   if (hostStreamInterval) clearInterval(hostStreamInterval);

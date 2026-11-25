@@ -1073,10 +1073,27 @@ async function startAcousticVerification() {
     document.getElementById('simulateHallwayToggle').checked : false;
 
   try {
-    // Stage 1: 3-second Speech Envelope & Baseline capture (60 frames @ 50ms)
-    const sampleResult = await dspClient.captureSpeechEnvelope(3000, (remainingSec) => {
-      countdownText.textContent = remainingSec > 0 ? remainingSec.toString() : '1';
-    });
+    const isBeaconOnly = activeCheckpoint.verificationMode === 'beacon_only';
+    let sampleResult = {
+      timestampStart: Date.now(),
+      timestampStop: Date.now(),
+      speechEnvelope: [],
+      dominantPeaks: [],
+      normalizedSpectrum: [],
+      sampleRate: dspClient.audioCtx ? dspClient.audioCtx.sampleRate : 44100
+    };
+
+    if (isBeaconOnly) {
+      // Ensure mic permission is acquired up front, then skip 3s speech capture
+      if (!dspClient.isMicActive) {
+        await dspClient.requestRawMicrophone();
+      }
+    } else {
+      // Stage 1: 3-second Speech Envelope & Baseline capture (60 frames @ 50ms)
+      sampleResult = await dspClient.captureSpeechEnvelope(3000, (remainingSec) => {
+        countdownText.textContent = remainingSec > 0 ? remainingSec.toString() : '1';
+      });
+    }
 
     countdownText.textContent = '...';
 
@@ -1113,25 +1130,42 @@ async function startAcousticVerification() {
       return;
     }
 
-    // If Stage 1 is inconclusive (quiet room), standby for next Stage 2 Beacon (12s or 20s)
+    // If Stage 1 is inconclusive (quiet room), standby for the single Stage 2 Beacon at 20.0s
     if (verifyResult.status === 'AWAIT_STAGE_2') {
-      countdownText.textContent = '⏱️';
       const promptEl = document.getElementById('samplingPromptText');
-      if (promptEl) {
-        promptEl.textContent = 'Listening for classroom beacon chime...';
+
+      // Use server-side delta (expiresAt - serverTime) to eliminate client/server clock skew.
+      // Single beacon plays at 20.0s (5000ms before the 25s expiresAt).
+      const serverNow = verifyResult.serverTime || (Date.now() + serverTimeOffset);
+      const expiresAtMs = verifyResult.expiresAt || activeCheckpoint.expiresAt || (serverNow + 10000);
+      const remainingMs = Math.max(0, expiresAtMs - serverNow);
+      const msUntilBeacon = Math.max(0, remainingMs - 5000);
+      // Start listening 900ms before the 20.0s chime to capture a 2500ms window (19.1s - 21.6s)
+      const waitMs = Math.max(0, msUntilBeacon - 900);
+
+      if (waitMs > 0) {
+        if (promptEl) {
+          promptEl.textContent = 'Waiting for classroom beacon ping (sec 20)...';
+        }
+        const waitStart = Date.now();
+        await new Promise((resolve) => {
+          const updateWaitUI = () => {
+            const leftMs = Math.max(0, waitMs - (Date.now() - waitStart));
+            countdownText.textContent = `${Math.ceil(leftMs / 1000)}s`;
+            if (leftMs <= 0) {
+              clearInterval(waitTicker);
+              resolve();
+            }
+          };
+          const waitTicker = setInterval(updateWaitUI, 250);
+          updateWaitUI();
+        });
       }
 
-      // expiresAt is 25s from trigger. Beacons play at 12.0s (expiresAt - 13000) and 20.0s (expiresAt - 5000).
-      const expiresAtMs = verifyResult.expiresAt || activeCheckpoint.expiresAt || (Date.now() + 10000);
-      const beacon1Ms = expiresAtMs - 13000;
-      const beacon2Ms = expiresAtMs - 5000;
-      const nowServer = Date.now() + serverTimeOffset;
-
-      const targetBeaconMs = (nowServer < beacon1Ms + 200) ? beacon1Ms : beacon2Ms;
-      // Start listening 900ms before target beacon to capture a 2500ms window around the 750ms chime
-      const waitMs = Math.max(0, targetBeaconMs - nowServer - 900);
-
-      await new Promise(r => setTimeout(r, waitMs));
+      if (promptEl) {
+        promptEl.textContent = 'Listening for beacon chime...';
+      }
+      countdownText.textContent = '🎙️';
 
       // Capture 2500ms FFT slice (fftSize = 4096) and select cleanest tonal frame
       const stage2Sample = await dspClient.captureFftDbSlice(2500, 4096);

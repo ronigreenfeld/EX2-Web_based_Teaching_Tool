@@ -1368,6 +1368,7 @@ io.on('connection', (socket) => {
       ttlSeconds: durationSeconds,
       expiresAt: session.checkpointWindowExpiresAt,
       serverTime: Date.now(),
+      verificationMode: session.verificationMode || 'waterfall',
       acousticAnchorActive: true
     });
 
