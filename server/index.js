@@ -493,35 +493,43 @@ app.post('/api/attendance/verify', (req, res) => {
 
   // Stage 2 Beacon Chord Verification (Explicit stage 2 or fftDbArray provided)
   if (stage === 2 || (fftDbArray && Array.isArray(fftDbArray) && fftDbArray.length > 0)) {
+    const targetFreqs = (session.activeBeaconFreqs && session.activeBeaconFreqs.length === 3) ?
+      session.activeBeaconFreqs :
+      [1850, 2450, 3100];
+    const minSnrDb = 5.5;
+    const minPeakDb = -82.0;
+
     const chordResult = comparator.detectChordPeaks(
       fftDbArray,
       sampleRate || 48000,
       fftSize || 4096,
-      [1850, 2450, 3100],
-      5.0,
-      -70.0
+      targetFreqs,
+      minSnrDb,
+      minPeakDb
     );
 
     const isVerified = chordResult.isVerified;
-    const confidenceScore = isVerified ? 95 : 20;
+    const confidenceScore = isVerified ?
+      95 :
+      Math.min(55, Math.round((chordResult.detectedCount / targetFreqs.length) * 50) + 10);
     const stage2Result = {
       isVerified,
       stage: 2,
       method: 'HARMONIC_BEACON_CHORD',
-      methodLabel: 'Layer 3: Harmonic Beacon Chime (Stage 2, Sec 20.0)',
+      methodLabel: 'Layer 3: Harmonic Beacon Chime (Stage 2)',
       confidenceScore,
       chordResult,
       status: isVerified ? 'STAGE_2_VERIFIED' : 'ACOUSTIC_MISMATCH',
       reason: isVerified ?
-        `Harmonic beacon chord verified (${chordResult.detectedCount}/3 in-room tones above -70.0dB power gate)` :
+        `Harmonic beacon chord verified (${chordResult.detectedCount}/3 in-room tones above ${minPeakDb}dB power gate)` :
         `Beacon chord not detected in classroom audio (${chordResult.detectedCount}/3 in-room tones)`,
       debugDetails: {
         verificationMode,
         detectedCount: chordResult.detectedCount,
-        targetCount: 3,
+        targetCount: targetFreqs.length,
         snrDetails: chordResult.snrDetails,
-        minSnrDb: 5.0,
-        minPeakDb: -70.0,
+        minSnrDb,
+        minPeakDb,
         powerSpreadOk: chordResult.powerSpreadOk,
         powerSpreadDb: chordResult.powerSpreadDb
       }
@@ -1166,12 +1174,24 @@ io.on('connection', (socket) => {
     const session = coordinator.getSessionByPin(pin);
     if (!session) return;
 
+    // Pick 3 unique non-harmonic frequencies for this checkpoint to prevent pre-recorded replay
+    const beaconFreqBank = [1650, 1950, 2250, 2550, 2850, 3150, 3450, 3800, 4150, 4500, 4850, 5200];
+    const shuffled = [...beaconFreqBank].sort(() => Math.random() - 0.5);
+    const activeBeaconFreqs = shuffled.slice(0, 3).sort((a, b) => a - b);
+
     session.currentCheckpoint = checkpointIndex;
     session.activeCheckpointOpen = true;
+    session.activeBeaconFreqs = activeBeaconFreqs;
     session.checkpointWindowExpiresAt = Date.now() + (durationSeconds * 1000);
 
     const buffer = getBuffer(pin);
     buffer.start();
+
+    // Send secret chord frequencies only to the lecturer socket that triggered the checkpoint
+    socket.emit('beacon_config', {
+      checkpointIndex,
+      freqs: activeBeaconFreqs
+    });
 
     io.to(`session_${pin}`).emit('checkpoint_active', {
       checkpointIndex,

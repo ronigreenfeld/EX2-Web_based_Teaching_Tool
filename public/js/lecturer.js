@@ -18,7 +18,8 @@ let searchQuery = '';
 let dspClient = null;
 let hostStreamInterval = null;
 let checkpointCountdownTimer = null;
-let beaconChimeTimeout = null;
+let beaconChimeTimeouts = [];
+let activeBeaconFreqs = [1850, 2450, 3100];
 let visualizerRunning = false;
 
 // Auto Scheduler State
@@ -58,6 +59,12 @@ function initSocket() {
 
   socket.on('checkpoint_closed', ({ checkpointIndex, stoppedByLecturer }) => {
     onCheckpointClosed(checkpointIndex, stoppedByLecturer);
+  });
+
+  socket.on('beacon_config', ({ freqs }) => {
+    if (Array.isArray(freqs) && freqs.length === 3) {
+      activeBeaconFreqs = freqs;
+    }
   });
 
   socket.on('settings_updated', (settings) => {
@@ -893,6 +900,7 @@ async function triggerCheckpoint() {
     }
   }
 
+  await dspClient.initContext();
   dspClient.startAcousticAnchor(120);
 
   const nextCheckpointIndex = (currentSession.currentCheckpoint || 0) + 1;
@@ -906,14 +914,18 @@ async function triggerCheckpoint() {
     durationSeconds: checkpointDurationSec
   });
 
-  // Schedule Harmonic Beacon Chime at second 20.0 (20000ms)
-  if (beaconChimeTimeout) clearTimeout(beaconChimeTimeout);
+  // Schedule Harmonic Beacon Chime twice (at 12.0s and 20.0s) so late-joining Stage 2 students also catch it
+  beaconChimeTimeouts.forEach(t => clearTimeout(t));
+  beaconChimeTimeouts = [];
   const chimeToggle = document.getElementById('beaconChimeToggle');
   const isChimeEnabled = chimeToggle ? chimeToggle.checked : true;
   if (isChimeEnabled) {
-    beaconChimeTimeout = setTimeout(() => {
-      dspClient.playAcousticBeacon([1850, 2450, 3100], 650);
-    }, 20000);
+    [12000, 20000].forEach((delayMs) => {
+      const tId = setTimeout(() => {
+        dspClient.playAcousticBeacon(activeBeaconFreqs, 750);
+      }, delayMs);
+      beaconChimeTimeouts.push(tId);
+    });
   }
 
   if (hostStreamInterval) clearInterval(hostStreamInterval);
@@ -978,10 +990,8 @@ async function triggerCheckpoint() {
 async function stopCheckpointMidway() {
   if (!currentPin) return;
 
-  if (beaconChimeTimeout) {
-    clearTimeout(beaconChimeTimeout);
-    beaconChimeTimeout = null;
-  }
+  beaconChimeTimeouts.forEach(t => clearTimeout(t));
+  beaconChimeTimeouts = [];
 
   // Immediately release microphone hardware and stop acoustic anchor
   dspClient.stopAcousticAnchor();

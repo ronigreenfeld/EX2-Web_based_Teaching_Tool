@@ -14,15 +14,19 @@ class AudioDSPClient {
   }
 
   /**
-   * Initializes the Web Audio Context.
+   * Initializes the Web Audio Context and resumes it if suspended.
    */
-  initContext() {
+  async initContext() {
     if (!this.audioCtx) {
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
       this.audioCtx = new AudioContextClass();
     }
     if (this.audioCtx.state === 'suspended') {
-      this.audioCtx.resume();
+      try {
+        await this.audioCtx.resume();
+      } catch (e) {
+        console.warn('Could not resume AudioContext:', e);
+      }
     }
   }
 
@@ -182,10 +186,12 @@ class AudioDSPClient {
   }
 
   /**
-   * Stage 2: Captures 800ms FFT dB spectrum for harmonic beacon detection.
-   * Uses fftSize = 4096 for fine 11.7Hz frequency resolution.
+   * Stage 2: Captures FFT dB spectrum for harmonic beacon detection.
+   * Uses fftSize = 4096 for fine ~11.7Hz frequency resolution.
+   * Instead of max-holding over the whole window (which lets transient noises inflate the noise floor),
+   * scores each 60ms frame by tonal prominence in 1500Hz-5500Hz and returns the cleanest peak frame.
    *
-   * @param {number} durationMs - Window duration (default 800ms)
+   * @param {number} durationMs - Window duration (default 2500ms)
    * @param {number} fftSize - Analyser FFT size (default 4096)
    * @returns {Promise<Object>} { timestamp, fftDbArray: number[], sampleRate, fftSize }
    */
@@ -198,17 +204,21 @@ class AudioDSPClient {
     }
     if (this.analyser) {
       this.analyser.fftSize = fftSize;
-      this.analyser.smoothingTimeConstant = 0.2; // Responsive to fast transient tones
+      this.analyser.smoothingTimeConstant = 0.25; // Responsive to beacon tones while smoothing jitter
     }
 
     const sampleRate = this.audioCtx ? this.audioCtx.sampleRate : 48000;
     const binCount = this.analyser ? this.analyser.frequencyBinCount : 2048;
-    const accumulatedDb = new Float32Array(binCount).fill(-120);
+    const binWidth = sampleRate / fftSize;
+    const minBandBin = Math.max(10, Math.floor(1500 / binWidth));
+    const maxBandBin = Math.min(binCount - 10, Math.ceil(5500 / binWidth));
+
+    let bestFrameDb = new Float32Array(binCount).fill(-120);
+    let bestProminenceScore = -Infinity;
     const tempDb = new Float32Array(binCount);
-    let count = 0;
 
     const intervalMs = 60;
-    const totalSteps = Math.floor(durationMs / intervalMs);
+    const totalSteps = Math.max(1, Math.floor(durationMs / intervalMs));
 
     return new Promise((resolve) => {
       let step = 0;
@@ -216,21 +226,35 @@ class AudioDSPClient {
         step++;
         if (this.analyser) {
           this.analyser.getFloatFrequencyData(tempDb);
-          for (let i = 0; i < binCount; i++) {
-            if (count === 0) {
-              accumulatedDb[i] = tempDb[i];
-            } else {
-              if (tempDb[i] > accumulatedDb[i]) accumulatedDb[i] = tempDb[i];
+
+          // Score how strongly tonal peaks stand out above the frame's median floor in 1500-5500Hz
+          const bandVals = [];
+          for (let i = minBandBin; i <= maxBandBin; i++) {
+            bandVals.push(tempDb[i]);
+          }
+          bandVals.sort((a, b) => a - b);
+          const medianFloor = bandVals.length > 0 ? bandVals[Math.floor(bandVals.length / 2)] : -100;
+          // Sum top 3 peak prominences above median floor (separated by >= 15 bins)
+          const topPeaks = [];
+          for (let i = minBandBin + 2; i <= maxBandBin - 2; i++) {
+            if (tempDb[i] > tempDb[i - 1] && tempDb[i] > tempDb[i + 1]) {
+              topPeaks.push(tempDb[i] - medianFloor);
             }
           }
-          count++;
+          topPeaks.sort((a, b) => b - a);
+          const frameScore = (topPeaks[0] || 0) + (topPeaks[1] || 0) + (topPeaks[2] || 0);
+
+          if (frameScore > bestProminenceScore) {
+            bestProminenceScore = frameScore;
+            bestFrameDb.set(tempDb);
+          }
         }
 
         if (step >= totalSteps) {
           clearInterval(timer);
           resolve({
             timestamp: Date.now(),
-            fftDbArray: Array.from(accumulatedDb).map(v => parseFloat(v.toFixed(2))),
+            fftDbArray: Array.from(bestFrameDb).map(v => parseFloat(v.toFixed(2))),
             sampleRate,
             fftSize
           });
@@ -240,26 +264,27 @@ class AudioDSPClient {
   }
 
   /**
-   * Plays the 400ms soft harmonic acoustic chord beacon on lecturer host.
-   * Frequencies: [1850, 2450, 3100] Hz.
-   * Applies 50ms linear fade-in and fade-out with max gain 0.20 to sound like a polite chime.
+   * Plays the soft harmonic acoustic chord beacon on lecturer host.
+   * Scales master gain by 1/N to prevent digital clipping when summing multiple sine waves.
    *
    * @param {number[]} freqs - Harmonic chord frequencies (default [1850, 2450, 3100])
-   * @param {number} durationMs - Duration in ms (default 400ms)
+   * @param {number} durationMs - Duration in ms (default 750ms)
    */
-  playAcousticBeacon(freqs = [1850, 2450, 3100], durationMs = 650) {
-    this.initContext();
+  async playAcousticBeacon(freqs = [1850, 2450, 3100], durationMs = 750) {
+    await this.initContext();
     if (!this.audioCtx) return;
 
     try {
       const now = this.audioCtx.currentTime;
       const durationSec = durationMs / 1000;
       const masterGain = this.audioCtx.createGain();
+      // Keep summed peak <= 0.85 so N simultaneous sine waves never clip above 1.0
+      const peakGain = Math.min(0.85, 0.85 / Math.max(1, freqs.length));
 
-      // Smooth envelope: 40ms ramp-up to 0.60, sustain, 40ms ramp-down to 0
+      // Smooth envelope: 40ms ramp-up, sustain, 40ms ramp-down
       masterGain.gain.setValueAtTime(0.0001, now);
-      masterGain.gain.linearRampToValueAtTime(0.60, now + 0.04);
-      masterGain.gain.setValueAtTime(0.60, now + durationSec - 0.04);
+      masterGain.gain.linearRampToValueAtTime(peakGain, now + 0.04);
+      masterGain.gain.setValueAtTime(peakGain, now + Math.max(0.05, durationSec - 0.04));
       masterGain.gain.linearRampToValueAtTime(0.0001, now + durationSec);
 
       masterGain.connect(this.audioCtx.destination);

@@ -1103,25 +1103,28 @@ async function startAcousticVerification() {
       return;
     }
 
-    // If Stage 1 is inconclusive (quiet room), standby for Stage 2 Beacon at second 20
+    // If Stage 1 is inconclusive (quiet room), standby for next Stage 2 Beacon (12s or 20s)
     if (verifyResult.status === 'AWAIT_STAGE_2') {
       countdownText.textContent = '⏱️';
       const promptEl = document.getElementById('samplingPromptText');
       if (promptEl) {
-        promptEl.textContent = 'Syncing with beacon chime (second 20)...';
+        promptEl.textContent = 'Listening for classroom beacon chime...';
       }
 
-      // Calculate time until second 20.0 (beacon chime)
-      // expiresAt is 25s from trigger. Second 20 is (expiresAt - 5000ms)
-      const targetTimeMs = (verifyResult.expiresAt || activeCheckpoint.expiresAt || (Date.now() + 10000)) - 5000;
+      // expiresAt is 25s from trigger. Beacons play at 12.0s (expiresAt - 13000) and 20.0s (expiresAt - 5000).
+      const expiresAtMs = verifyResult.expiresAt || activeCheckpoint.expiresAt || (Date.now() + 10000);
+      const beacon1Ms = expiresAtMs - 13000;
+      const beacon2Ms = expiresAtMs - 5000;
       const nowServer = Date.now() + serverTimeOffset;
-      // Start listening 1500ms before second 20.0 (at second 18.5) to capture a wide 3.0s window (sec 18.5 - 21.5)
-      const waitMs = Math.max(0, targetTimeMs - nowServer - 1500);
+
+      const targetBeaconMs = (nowServer < beacon1Ms + 200) ? beacon1Ms : beacon2Ms;
+      // Start listening 900ms before target beacon to capture a 2500ms window around the 750ms chime
+      const waitMs = Math.max(0, targetBeaconMs - nowServer - 900);
 
       await new Promise(r => setTimeout(r, waitMs));
 
-      // Capture 3000ms FFT slice covering second 18.5 to 21.5 (fftSize = 4096)
-      const stage2Sample = await dspClient.captureFftDbSlice(3000, 4096);
+      // Capture 2500ms FFT slice (fftSize = 4096) and select cleanest tonal frame
+      const stage2Sample = await dspClient.captureFftDbSlice(2500, 4096);
       dspClient.terminateTracks(); // Terminate mic tracks permanently!
 
       const res2 = await fetch('/api/attendance/verify', {
