@@ -395,6 +395,15 @@ function initSocket() {
       if (studentInfo && studentInfo.studentId) {
         fetchStudentEnrolledCourses(studentInfo.studentId);
       }
+      if (typeof loadStudentAssignments === 'function') {
+        loadStudentAssignments();
+      }
+    }
+  });
+
+  socket.on('assignments_updated', () => {
+    if (typeof loadStudentAssignments === 'function') {
+      loadStudentAssignments();
     }
   });
 
@@ -431,6 +440,7 @@ function setupEventListeners() {
   setupStudentPollListeners();
   setupStudentPaceListeners();
   setupStudentCoursePortalListeners();
+  setupStudentAssignmentReviewListeners();
   // Step 1: Student Login Form
   const loginForm = document.getElementById('studentLoginForm');
   if (loginForm) {
@@ -2691,4 +2701,408 @@ function setupStudentCoursePortalListeners() {
       }
     });
   }
+}
+
+// ==========================================================================
+// 8. Pre-Submission Assignment Review Engine Listeners (FR-16)
+// ==========================================================================
+
+let selectedAssignmentFile = null;
+let studentAssignments = [];
+let activeStudentAssignmentId = null;
+
+async function loadStudentAssignments() {
+  const emptyState = document.getElementById('homeworkEmptyState');
+  const activeContainer = document.getElementById('homeworkActiveContainer');
+  const listView = document.getElementById('homeworkListView');
+  const detailView = document.getElementById('homeworkDetailView');
+  const listContainer = document.getElementById('studentAssignmentsListContainer');
+  const countBadge = document.getElementById('homeworkCountBadge');
+
+  const courseId = (studentInfo && studentInfo.enrolledCourses && studentInfo.enrolledCourses[0]) ? studentInfo.enrolledCourses[0].courseId : 'CS101';
+
+  try {
+    const res = await fetch(`/api/assignments?courseId=${encodeURIComponent(courseId)}`);
+    const data = await res.json();
+    studentAssignments = (data && Array.isArray(data.assignments)) ? data.assignments : [];
+
+    if (studentAssignments.length === 0) {
+      if (emptyState) emptyState.style.display = 'block';
+      if (activeContainer) activeContainer.style.display = 'none';
+      return;
+    }
+
+    if (emptyState) emptyState.style.display = 'none';
+    if (activeContainer) activeContainer.style.display = 'block';
+    if (countBadge) countBadge.textContent = studentAssignments.length;
+
+    // Render the compact assignment cards in list view
+    if (listContainer) {
+      listContainer.innerHTML = studentAssignments.map(asg => {
+        const formattedDate = asg.dueDate ? asg.dueDate.replace('T', ' ') : 'Open Submission';
+        const isCode = asg.title.toLowerCase().includes('algorithm') || asg.title.toLowerCase().includes('code') || asg.title.toLowerCase().includes('proj');
+        const iconClass = isCode ? 'fa-solid fa-code' : 'fa-solid fa-file-lines';
+        const borderColor = isCode ? '#0d9488' : '#0284c7';
+        const iconBg = isCode ? '#ccfbf1' : '#e0f2fe';
+        const iconColor = isCode ? '#0d9488' : '#0284c7';
+
+        return `
+          <div class="student-card asg-compact-card" onclick="openStudentAssignmentDetails('${escapeHtml(asg.id)}')" style="cursor: pointer; padding: 10px 12px; margin-bottom: 0; display: flex; align-items: center; justify-content: space-between; border-left: 4px solid ${borderColor}; transition: transform 0.15s ease, box-shadow 0.15s ease;">
+            <div style="display: flex; align-items: center; gap: 10px; overflow: hidden; padding-right: 8px;">
+              <div style="width: 32px; height: 32px; border-radius: 8px; background: ${iconBg}; color: ${iconColor}; display: flex; align-items: center; justify-content: center; font-size: 0.9rem; flex-shrink: 0;">
+                <i class="${iconClass}"></i>
+              </div>
+              <div style="overflow: hidden;">
+                <h4 style="margin: 0; font-size: 0.88rem; font-weight: 700; color: #1e293b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                  ${escapeHtml(asg.title)}
+                </h4>
+                <span style="font-size: 0.72rem; color: #64748b;">
+                  <i class="fa-regular fa-clock" style="margin-right: 3px;"></i>Due: ${escapeHtml(formattedDate)}
+                </span>
+              </div>
+            </div>
+            <span style="font-size: 0.74rem; font-weight: 700; color: #0d9488; background: rgba(13, 148, 136, 0.1); padding: 4px 10px; border-radius: 999px; white-space: nowrap; flex-shrink: 0;">
+              Open &rarr;
+            </span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // If student is currently viewing an assignment that still exists, refresh its contents
+    if (activeStudentAssignmentId && studentAssignments.some(a => a.id === activeStudentAssignmentId)) {
+      const currentAsg = studentAssignments.find(a => a.id === activeStudentAssignmentId);
+      renderSelectedAssignmentDetails(currentAsg);
+      if (listView) listView.style.display = 'none';
+      if (detailView) detailView.style.display = 'block';
+    } else {
+      // By default, show compact list view
+      activeStudentAssignmentId = null;
+      if (listView) listView.style.display = 'block';
+      if (detailView) detailView.style.display = 'none';
+    }
+
+  } catch (err) {
+    console.warn('[StudentAssignments] Failed to load assignments:', err.message);
+  }
+}
+
+function openStudentAssignmentDetails(asgId) {
+  const asg = studentAssignments.find(a => a.id === asgId);
+  if (!asg) return;
+
+  activeStudentAssignmentId = asgId;
+
+  const listView = document.getElementById('homeworkListView');
+  const detailView = document.getElementById('homeworkDetailView');
+  const fileInput = document.getElementById('assignmentFileInput');
+  const selectedBar = document.getElementById('assignmentSelectedFileBar');
+  const uploadCard = document.getElementById('assignmentUploadCard');
+  const resultsCard = document.getElementById('assignmentReviewResults');
+  const loadingContainer = document.getElementById('assignmentReviewLoading');
+
+  // Reset draft file and previous evaluation results
+  selectedAssignmentFile = null;
+  if (fileInput) fileInput.value = '';
+  if (selectedBar) selectedBar.style.display = 'none';
+  if (loadingContainer) loadingContainer.style.display = 'none';
+  if (resultsCard) resultsCard.style.display = 'none';
+  if (uploadCard) uploadCard.style.display = 'block';
+
+  renderSelectedAssignmentDetails(asg);
+
+  if (listView) listView.style.display = 'none';
+  if (detailView) detailView.style.display = 'block';
+}
+
+function closeStudentAssignmentDetails() {
+  activeStudentAssignmentId = null;
+  const listView = document.getElementById('homeworkListView');
+  const detailView = document.getElementById('homeworkDetailView');
+
+  if (detailView) detailView.style.display = 'none';
+  if (listView) listView.style.display = 'block';
+}
+
+function renderSelectedAssignmentDetails(asg) {
+  if (!asg) return;
+
+  const titleEl = document.getElementById('asgDisplayTitle');
+  const badgeEl = document.getElementById('asgDisplayCourseBadge');
+  const dueDateEl = document.getElementById('asgDisplayDueDate');
+  const descEl = document.getElementById('asgDisplayDescription');
+  const specCard = document.getElementById('asgSpecCard');
+  const specFileName = document.getElementById('asgSpecFileName');
+  const specFileSize = document.getElementById('asgSpecFileSize');
+  const specOpenBtn = document.getElementById('asgSpecOpenBtn');
+  const specDownloadBtn = document.getElementById('asgSpecDownloadBtn');
+
+  if (titleEl) titleEl.textContent = asg.title;
+  if (badgeEl) badgeEl.textContent = asg.courseId || 'CS101';
+  if (dueDateEl) {
+    const formatted = asg.dueDate ? asg.dueDate.replace('T', ' ') : 'Open Submission';
+    dueDateEl.textContent = `Due: ${formatted}`;
+  }
+
+  // If a specification file is available, display the file card with Open & Download actions
+  if (asg.fileUrl) {
+    if (specCard) specCard.style.display = 'block';
+    if (specFileName) specFileName.textContent = asg.fileName || 'Assignment_Spec.pdf';
+    if (specFileSize) specFileSize.textContent = asg.fileSize || (asg.fileName && asg.fileName.endsWith('.zip') ? 'ZIP Archive' : 'PDF Document');
+    if (specOpenBtn) specOpenBtn.href = asg.fileUrl;
+    if (specDownloadBtn) {
+      const downloadUrl = asg.fileUrl.startsWith('/api/')
+        ? asg.fileUrl + (asg.fileUrl.includes('?') ? '&' : '?') + 'download=1'
+        : asg.fileUrl;
+      specDownloadBtn.href = downloadUrl;
+      specDownloadBtn.setAttribute('download', asg.fileName || 'assignment_spec.pdf');
+    }
+    if (descEl) descEl.style.display = 'none';
+  } else {
+    // If no file was uploaded, fallback to displaying description text
+    if (specCard) specCard.style.display = 'none';
+    if (descEl) {
+      descEl.textContent = asg.description || 'Review the assignment instructions and submit your draft for evaluation.';
+      descEl.style.display = 'block';
+    }
+  }
+}
+
+function setupStudentAssignmentReviewListeners() {
+  const fileInput = document.getElementById('assignmentFileInput');
+  const dropZone = document.getElementById('assignmentDropZone');
+  const selectedBar = document.getElementById('assignmentSelectedFileBar');
+  const selectedName = document.getElementById('assignmentSelectedFileName');
+  const selectedSize = document.getElementById('assignmentSelectedFileSize');
+  const clearBtn = document.getElementById('assignmentClearFileBtn');
+  const submitBtn = document.getElementById('submitAssignmentReviewBtn');
+  const loadingContainer = document.getElementById('assignmentReviewLoading');
+  const uploadCard = document.getElementById('assignmentUploadCard');
+  const resultsCard = document.getElementById('assignmentReviewResults');
+  const reviewAgainBtn = document.getElementById('assignmentReviewAgainBtn');
+  const backBtn = document.getElementById('backToAssignmentsListBtn');
+
+  if (backBtn) {
+    backBtn.addEventListener('click', closeStudentAssignmentDetails);
+  }
+
+  function updateSelectedFileDisplay(file) {
+    selectedAssignmentFile = file;
+    if (file) {
+      if (selectedName) selectedName.textContent = file.name;
+      if (selectedSize) {
+        const kb = Math.round(file.size / 1024);
+        selectedSize.textContent = kb > 1024 ? `(${Math.round(kb / 1024 * 10) / 10} MB)` : `(${kb} KB)`;
+      }
+      if (selectedBar) selectedBar.style.display = 'flex';
+    } else {
+      if (fileInput) fileInput.value = '';
+      if (selectedBar) selectedBar.style.display = 'none';
+    }
+  }
+
+  if (dropZone && fileInput) {
+    dropZone.addEventListener('click', () => fileInput.click());
+
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.style.borderColor = '#0d9488';
+      dropZone.style.background = '#f0fdfa';
+    });
+
+    dropZone.addEventListener('dragleave', (e) => {
+      e.preventDefault();
+      dropZone.style.borderColor = '#cbd5e1';
+      dropZone.style.background = '#f8fafc';
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.style.borderColor = '#cbd5e1';
+      dropZone.style.background = '#f8fafc';
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        const file = e.dataTransfer.files[0];
+        validateAndSetFile(file);
+      }
+    });
+
+    fileInput.addEventListener('change', () => {
+      if (fileInput.files && fileInput.files.length > 0) {
+        validateAndSetFile(fileInput.files[0]);
+      }
+    });
+  }
+
+  function validateAndSetFile(file) {
+    if (!file) return;
+    const ext = file.name.split('.').pop().toLowerCase();
+    if (ext !== 'pdf' && ext !== 'zip') {
+      alert('Please upload a valid .pdf document or .zip archive.');
+      updateSelectedFileDisplay(null);
+      return;
+    }
+    if (file.size > 350 * 1024 * 1024) {
+      alert('File exceeds the 350 MB limit. Please select a smaller archive or PDF.');
+      updateSelectedFileDisplay(null);
+      return;
+    }
+    updateSelectedFileDisplay(file);
+  }
+
+  if (clearBtn) {
+    clearBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      updateSelectedFileDisplay(null);
+    });
+  }
+
+  if (submitBtn) {
+    submitBtn.addEventListener('click', async () => {
+      if (!selectedAssignmentFile) {
+        alert('Please select a PDF report or repository ZIP file first.');
+        return;
+      }
+
+      if (uploadCard) uploadCard.style.display = 'none';
+      if (resultsCard) resultsCard.style.display = 'none';
+      if (loadingContainer) loadingContainer.style.display = 'block';
+
+      const formData = new FormData();
+      formData.append('submissionFile', selectedAssignmentFile);
+      if (activeStudentAssignmentId) {
+        formData.append('assignmentId', activeStudentAssignmentId);
+      }
+
+      try {
+        const endpoint = activeStudentAssignmentId
+          ? `/api/assignment/${encodeURIComponent(activeStudentAssignmentId)}/review`
+          : '/api/assignment/review';
+
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          body: formData
+        });
+
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || 'Review evaluation failed');
+        }
+
+        renderAssignmentReviewResults(data.review);
+      } catch (err) {
+        alert('Evaluation error: ' + (err.message || 'Server could not evaluate draft'));
+        if (loadingContainer) loadingContainer.style.display = 'none';
+        if (uploadCard) uploadCard.style.display = 'block';
+      }
+    });
+  }
+
+  if (reviewAgainBtn) {
+    reviewAgainBtn.addEventListener('click', () => {
+      updateSelectedFileDisplay(null);
+      if (resultsCard) resultsCard.style.display = 'none';
+      if (uploadCard) uploadCard.style.display = 'block';
+    });
+  }
+
+  // Load initial assignments
+  loadStudentAssignments();
+}
+
+function renderAssignmentReviewResults(review) {
+  const loadingContainer = document.getElementById('assignmentReviewLoading');
+  const resultsCard = document.getElementById('assignmentReviewResults');
+  if (loadingContainer) loadingContainer.style.display = 'none';
+  if (!resultsCard) return;
+
+  const score = Math.max(1, Math.min(10, Number(review.readiness_score) || 5));
+  const scoreValEl = document.getElementById('assignmentReadinessScoreVal');
+  const readinessBadge = document.getElementById('assignmentReadinessBadge');
+  const readinessBar = document.getElementById('assignmentReadinessBar');
+
+  if (scoreValEl) scoreValEl.textContent = score;
+
+  if (readinessBar) {
+    readinessBar.style.width = `${score * 10}%`;
+    if (score >= 8) {
+      readinessBar.style.background = '#10b981';
+      if (readinessBadge) {
+        readinessBadge.style.background = '#dcfce7';
+        readinessBadge.style.color = '#15803d';
+        readinessBadge.style.borderColor = '#86efac';
+      }
+    } else if (score >= 5) {
+      readinessBar.style.background = '#0284c7';
+      if (readinessBadge) {
+        readinessBadge.style.background = '#e0f2fe';
+        readinessBadge.style.color = '#0369a1';
+        readinessBadge.style.borderColor = '#bae6fd';
+      }
+    } else {
+      readinessBar.style.background = '#ef4444';
+      if (readinessBadge) {
+        readinessBadge.style.background = '#fee2e2';
+        readinessBadge.style.color = '#991b1b';
+        readinessBadge.style.borderColor = '#fca5a5';
+      }
+    }
+  }
+
+  // Missing Requirements
+  const missingList = document.getElementById('assignmentMissingList');
+  if (missingList) {
+    missingList.innerHTML = '';
+    const items = Array.isArray(review.missing_requirements) ? review.missing_requirements : [];
+    if (items.length === 0) {
+      const li = document.createElement('li');
+      li.textContent = 'All mandatory requirements detected in draft.';
+      li.style.color = '#15803d';
+      missingList.appendChild(li);
+    } else {
+      items.forEach(req => {
+        const li = document.createElement('li');
+        li.textContent = req;
+        missingList.appendChild(li);
+      });
+    }
+  }
+
+  // Common Pitfalls
+  const pitfallsList = document.getElementById('assignmentPitfallsList');
+  if (pitfallsList) {
+    pitfallsList.innerHTML = '';
+    const items = Array.isArray(review.common_pitfalls_found) ? review.common_pitfalls_found : [];
+    if (items.length === 0) {
+      const li = document.createElement('li');
+      li.textContent = 'No obvious algorithmic pitfalls or antipatterns found.';
+      li.style.color = '#15803d';
+      pitfallsList.appendChild(li);
+    } else {
+      items.forEach(p => {
+        const li = document.createElement('li');
+        li.textContent = p;
+        pitfallsList.appendChild(li);
+      });
+    }
+  }
+
+  // Socratic Hints
+  const hintsList = document.getElementById('assignmentHintsList');
+  if (hintsList) {
+    hintsList.innerHTML = '';
+    const items = Array.isArray(review.socratic_hints) ? review.socratic_hints : [];
+    if (items.length === 0) {
+      const li = document.createElement('li');
+      li.textContent = 'Keep testing with diverse edge cases to verify algorithmic invariants.';
+      hintsList.appendChild(li);
+    } else {
+      items.forEach(h => {
+        const li = document.createElement('li');
+        li.textContent = h;
+        hintsList.appendChild(li);
+      });
+    }
+  }
+
+  resultsCard.style.display = 'block';
 }

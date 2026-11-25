@@ -263,3 +263,14 @@ flowchart TD
   2. Student taps "Forum & Attendance".
   3. System renders the 24/7 Course Portal displaying historical attendance statistics and past lecture Q&A threads.
   4. Student browses resolved questions, reviews instructor answers, and submits a follow-up query for the upcoming recitation.
+
+---
+
+### UC-17: Pre-Submission Socratic Assignment Draft Review
+* **Primary Actor:** In-Person Student & Lecturer
+* **Preconditions:** Lecturer has published a course assignment with a specification document and hidden grading rubric.
+* **Main Action Flow:**
+  1. **Student selects assignment:** In the mobile PWA, student navigates to the "Homework" tab and selects the desired assignment from the compact list. The detail view opens, providing direct "Open" and "Download" buttons for the official specification document.
+  2. **Uploads draft (ZIP / PDF):** Student taps the upload dropzone and selects their pre-submission draft (a single `.pdf` derivation document or a repository `.zip` archive, supported up to 350 MB).
+  3. **System processes draft (~15 seconds):** Client transmits the file to `POST /api/assignment/:id/review`. The backend in-memory extractor parses the archive, applies directory blacklists (`.git`, `node_modules`, `venv`), extracts code text within memory budgets (or uploads PDF via Gemini File API), and queries Google Gemini 3.5 Flash-Lite against the instructor's hidden rubric.
+  4. **Student receives Socratic checklist:** The mobile interface renders a formative evaluation dashboard featuring an integer `readiness_score` (1-10), a checklist of missing deliverables, common pitfall warnings, and Socratic guiding questions. The AI strictly guides student reasoning without providing solutions or writing corrected code.

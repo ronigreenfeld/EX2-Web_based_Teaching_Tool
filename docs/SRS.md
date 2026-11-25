@@ -34,7 +34,7 @@ EduFlow is an integrated, privacy-centric web platform designed to streamline cl
 | **FR-13** | Interactive Tools | Dynamic Word Cloud | Ingests free-form single-word student submissions (maximum 20 characters), normalizes text, and renders an animated SVG frequency word cloud on the room display. |
 | **FR-14** | Interactive Tools | Silent Lecture Pace Meter | Ingests 3-state student pace feedback (Too Fast, Good Pace, Confused) into an anonymous 5-minute rolling exponential decay window displayed exclusively to the instructor. |
 | **FR-15** | Post-Session AI | Multimodal Video Summarizer | Processes 3-5 minute lecture recordings cross-referenced with timeline student questions using the Google Gemini Multimodal API (`gemini-3.5-flash-lite`). Outputs structured 5-part JSON schema. |
-| **FR-16** | Future Roadmap | LLM Assignment Review (Stub) | Architecture placeholder for automated rubric-based code and written assignment evaluation with cohort benchmarking. |
+| **FR-16** | Pre-Submission AI | Socratic Assignment Reviewer | Evaluates student pre-submission drafts (.pdf documents and repository .zip archives) against assignment requirements and instructor-hidden rubrics via Gemini (`@google/genai`, `gemini-3.5-flash-lite`). Acts strictly as a Socratic tutor, calculating an integer `readiness_score` (1-10), identifying missing requirements, detecting common pitfalls, and generating guiding questions without revealing code solutions. |
 
 ---
 
@@ -62,7 +62,38 @@ EduFlow is an integrated, privacy-centric web platform designed to streamline cl
 
 ---
 
-## 4. Non-Functional Requirements (NFR)
+## 4. Pre-Submission Assignment Review Engine Specification (FR-16)
+
+### 4.1 Functional Pipeline & Constraints
+* **Archive & Document Ingestion:** Accepts student draft submissions in `.zip` (source code repositories) and `.pdf` (mathematical proofs and theoretical solutions) with an ingestion threshold up to 350 MB.
+* **In-Memory ZIP Decompression:** Uses `AdmZip` to read central directory headers directly without uncompressing entire archives to disk. Applies strict directory blacklists (`.git`, `node_modules`, `venv`, `.venv`, `__pycache__`, `build`, `target`, `bin`, `obj`, `dist`, `.idea`, `.vscode`) and whitelists programming languages (`.py`, `.java`, `.cpp`, `.c`, `.h`, `.hpp`, `.cs`, `.html`, `.css`, `.js`, `.ts`, `.md`, `.txt`, `.json`, `.sql`, `.sh`, `.kt`, `.rs`, `.go`).
+* **Memory & Token Budgets:** Limits extraction to 100 KB per text file and a maximum 400 KB total combined text payload to prevent RAM exhaustion and Gemini context overflow.
+* **Multimodal PDF Ingestion:** Uploads PDF files via the Google Gemini File API (`files.upload`) and automatically purges them (`files.delete`) immediately upon evaluation completion.
+* **Hidden Instructor Rubric:** Incorporates instructor-configured grading rubrics (plain text or attached rubric document) into the LLM evaluation context while completely stripping rubric data from all student-facing API responses.
+* **Strict Socratic Guardrails:** The LLM must act strictly as a formative Socratic tutor. It is prohibited from providing corrected code, solution implementations, or direct answers; all feedback is structured as constructive critique and guiding inquiries.
+
+### 4.2 Output JSON Schema
+
+```json
+{
+  "readiness_score": 7,
+  "missing_requirements": [
+    "Array of missing deliverables, e.g., 'No README found'"
+  ],
+  "common_pitfalls_found": [
+    "Array of logical errors, unhandled edge cases, or antipatterns detected"
+  ],
+  "socratic_hints": [
+    "Array of guiding questions to help the student think, without giving the final answer"
+  ]
+}
+```
+
+*Note: `readiness_score` is an integer clamped between 1 and 10 indicating submission completeness relative to rubric criteria.*
+
+---
+
+## 5. Non-Functional Requirements (NFR)
 
 | ID | Category | Specification Metric |
 | :--- | :--- | :--- |
@@ -77,7 +108,7 @@ EduFlow is an integrated, privacy-centric web platform designed to streamline cl
 
 ---
 
-## 5. Edge Cases & Fault Tolerance Matrix
+## 6. Edge Cases & Fault Tolerance Matrix
 
 | Edge Case Scenario | System Mitigation Strategy |
 | :--- | :--- |
@@ -90,3 +121,4 @@ EduFlow is an integrated, privacy-centric web platform designed to streamline cl
 | **Duplicate Voting & Upvoting** | Server validates client device tokens and rejects subsequent vote submissions with `DUPLICATE_VOTE_REJECTED`. |
 | **Inappropriate Q&A Submissions** | Lecturer dashboard provides single-click "Dismiss" and "Hide" actions, immediately removing offensive content from all client displays. |
 | **Hybrid / Zoom Participation** | Lecturer enables "Hybrid Mode" in session settings. Remote students enter a pre-shared Zoom passcode, marking their status as `Present (Zoom)` without acoustic verification. |
+| **Bloated Repository Upload** | Student uploads a 100+ MB code archive containing build artifacts, `.git` histories, or heavy volume datasets. `AdmZip` skips non-whitelisted assets in memory, keeping LLM payload strictly under 400 KB. |

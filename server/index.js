@@ -25,6 +25,8 @@ const QAManager = require('./qaManager');
 const PollEngine = require('./pollEngine');
 const paceMeter = require('./paceMeter');
 const { generateLectureSummary } = require('./videoSummarizer');
+const { evaluateSubmission } = require('./assignmentReviewer');
+const assignmentManager = require('./assignmentManager');
 
 const app = express();
 const server = http.createServer(app);
@@ -56,7 +58,7 @@ const storage = multer.diskStorage({
 });
 const upload = multer({
   storage,
-  limits: { fileSize: 150 * 1024 * 1024 } // 150MB limit
+  limits: { fileSize: 350 * 1024 * 1024 } // 350MB limit to support large code repositories
 });
 
 // Subsystems
@@ -1004,6 +1006,174 @@ app.get('/api/models', async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
+// 23. Course Assignment Lifecycle & Pre-Submission Review Engine (FR-16)
+app.get('/api/assignments', (req, res) => {
+  const courseId = req.query.courseId || null;
+  const isLecturer = req.query.role === 'lecturer';
+  const assignments = assignmentManager.getAssignments(courseId, isLecturer);
+  res.json({ success: true, count: assignments.length, assignments });
+});
+
+app.get('/api/assignment/info', (req, res) => {
+  // Legacy compatibility endpoint: returns first active assignment
+  const assignments = assignmentManager.getAssignments('CS101', false);
+  const first = assignments.length > 0 ? assignments[0] : null;
+  res.json({ success: true, assignment: first });
+});
+
+app.get('/api/assignment/:id', (req, res) => {
+  const isLecturer = req.query.role === 'lecturer';
+  const assignment = assignmentManager.getAssignmentById(req.params.id, isLecturer);
+  if (!assignment) {
+    return res.status(404).json({ error: 'Assignment not found' });
+  }
+  res.json({ success: true, assignment });
+});
+
+app.get('/api/assignment/file/:filename', (req, res) => {
+  const filename = path.basename(req.params.filename);
+  const publicPath = path.join(__dirname, '../public/uploads/assignments', filename);
+  const tmpPath = path.join(uploadDir, filename);
+  const targetPath = fs.existsSync(publicPath) ? publicPath : (fs.existsSync(tmpPath) ? tmpPath : null);
+
+  if (!targetPath) {
+    return res.status(404).json({ error: 'Assignment file not found' });
+  }
+
+  if (req.query.download === '1' || req.query.download === 'true') {
+    res.download(targetPath, filename);
+  } else {
+    res.sendFile(targetPath);
+  }
+});
+
+app.post('/api/assignment', upload.fields([
+  { name: 'assignmentFile', maxCount: 1 },
+  { name: 'rubricFile', maxCount: 1 }
+]), (req, res) => {
+  try {
+    const { title, courseId, dueDate, description } = req.body;
+    let rubric = String(req.body.rubric || '').trim();
+    let fileName = null;
+    let fileUrl = null;
+    let filePath = null;
+    let rubricFileName = null;
+    let rubricFileUrl = null;
+    let rubricFilePath = null;
+
+    if (req.files && req.files['assignmentFile'] && req.files['assignmentFile'].length > 0) {
+      const asgFile = req.files['assignmentFile'][0];
+      fileName = asgFile.originalname;
+      filePath = asgFile.path;
+      fileUrl = `/api/assignment/file/${path.basename(asgFile.path)}`;
+    }
+
+    if (req.files && req.files['rubricFile'] && req.files['rubricFile'].length > 0) {
+      const rFile = req.files['rubricFile'][0];
+      rubricFileName = rFile.originalname;
+      rubricFilePath = rFile.path;
+      rubricFileUrl = `/api/assignment/file/${path.basename(rFile.path)}`;
+
+      // If text-based rubric file (.txt, .md, .markdown, .json), read into rubric prompt
+      const rExt = path.extname(rFile.originalname).toLowerCase();
+      if (['.txt', '.md', '.markdown', '.json', '.csv'].includes(rExt)) {
+        try {
+          const content = fs.readFileSync(rFile.path, 'utf8');
+          rubric = rubric ? `${rubric}\n\n[Attached Rubric File (${rFile.originalname})]:\n${content}` : content;
+        } catch (readErr) {
+          console.warn('[AssignmentManager] Failed to read text rubric file:', readErr.message);
+        }
+      }
+    }
+
+    const assignment = assignmentManager.createAssignment({
+      title,
+      courseId: courseId || 'CS101',
+      dueDate,
+      description: description || '',
+      fileName,
+      fileUrl,
+      filePath,
+      rubric,
+      rubricFileName,
+      rubricFileUrl,
+      rubricFilePath
+    });
+
+    io.emit('assignments_updated', { courseId: assignment.courseId });
+    res.json({ success: true, assignment });
+  } catch (err) {
+    console.error('[AssignmentManager] Error creating assignment:', err);
+    res.status(400).json({ error: err.message || 'Failed to create assignment' });
+  }
+});
+
+app.delete('/api/assignment/:id', (req, res) => {
+  const id = req.params.id;
+  const assignment = assignmentManager.getAssignmentById(id, true);
+  if (!assignment) {
+    return res.status(404).json({ error: 'Assignment not found' });
+  }
+  const courseId = assignment.courseId;
+  assignmentManager.deleteAssignment(id);
+  io.emit('assignments_updated', { courseId });
+  res.json({ success: true, message: 'Assignment deleted successfully' });
+});
+
+async function handleAssignmentReviewSubmission(req, res, targetAssignmentId) {
+  if (!req.file) {
+    return res.status(400).json({ error: 'No submission file uploaded. Please upload a .pdf or .zip file.' });
+  }
+
+  const filePath = req.file.path;
+  const originalName = req.file.originalname || '';
+  const ext = path.extname(originalName).toLowerCase().replace(/^\./, '');
+
+  if (ext !== 'pdf' && ext !== 'zip') {
+    if (fs.existsSync(filePath)) {
+      try { fs.unlinkSync(filePath); } catch (e) {}
+    }
+    return res.status(400).json({ error: `Unsupported file format '.${ext}'. Only .pdf and .zip archives are supported.` });
+  }
+
+  try {
+    let assignment = null;
+    if (targetAssignmentId) {
+      assignment = assignmentManager.getAssignmentById(targetAssignmentId, true);
+    }
+    if (!assignment) {
+      const activeAssignments = assignmentManager.getAssignments('CS101', true);
+      assignment = activeAssignments.length > 0 ? activeAssignments[0] : null;
+    }
+
+    const assignmentText = req.body.assignmentText || (assignment ? assignment.description : 'University programming assignment');
+    const hiddenRubric = (assignment ? assignment.rubric : '') || req.body.hiddenRubric || '';
+
+    const review = await evaluateSubmission(filePath, ext, assignmentText, hiddenRubric);
+    res.json({ success: true, review });
+  } catch (err) {
+    console.error('[LLMReviewEngine] Error evaluating assignment submission:', err);
+    res.status(500).json({ error: err.message || 'Failed to evaluate assignment submission' });
+  } finally {
+    if (fs.existsSync(filePath)) {
+      try {
+        fs.unlinkSync(filePath);
+      } catch (cleanupErr) {
+        console.warn('[LLMReviewEngine] Failed to delete local temp file:', cleanupErr.message);
+      }
+    }
+  }
+}
+
+app.post('/api/assignment/review', upload.single('submissionFile'), async (req, res) => {
+  const assignmentId = req.body.assignmentId || null;
+  await handleAssignmentReviewSubmission(req, res, assignmentId);
+});
+
+app.post('/api/assignment/:id/review', upload.single('submissionFile'), async (req, res) => {
+  await handleAssignmentReviewSubmission(req, res, req.params.id);
 });
 
 // WebSocket Real-time Gateway
