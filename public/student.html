@@ -767,6 +767,7 @@
         </div>
 
       </div>
+      </div> <!-- /studentStandbyScreen -->
 
       <!-- 4. Active Checkpoint Modal / Screen -->
       <div id="studentCheckpointScreen" style="display: none;">
@@ -799,7 +800,7 @@
           </div>
 
           <h3 style="font-size: 1.15rem; margin-bottom: 0.4rem; color: #1e293b;">Analyzing Room Harmonics...</h3>
-          <p style="font-size: 0.82rem; color: #64748b; margin: 0;">Matching frequency peaks against host baseline...</p>
+          <p id="samplingPromptText" style="font-size: 0.82rem; color: #64748b; margin: 0;">Matching frequency peaks against host baseline...</p>
         </div>
 
         <!-- Result View -->
@@ -877,10 +878,14 @@
       // Sync internal containers for student.js event handlers
       var attContent = document.getElementById('studentAttendanceTabContent');
       var qaContent = document.getElementById('studentQATabContent');
-      if (tabId === 'qa' && qaContent) {
-        qaContent.style.display = 'block';
-      } else if (tabId === 'attendance' && attContent) {
-        attContent.style.display = 'block';
+      var tabQABtn = document.getElementById('studentTabQABtn');
+      var tabAttBtn = document.getElementById('studentTabAttendanceBtn');
+      if (tabId === 'qa') {
+        if (tabQABtn) tabQABtn.click();
+        else if (qaContent) qaContent.style.display = 'block';
+      } else if (tabId === 'attendance') {
+        if (tabAttBtn) tabAttBtn.click();
+        else if (attContent) attContent.style.display = 'block';
       } else if (tabId === 'homework' && typeof loadStudentAssignments === 'function') {
         loadStudentAssignments();
       }
