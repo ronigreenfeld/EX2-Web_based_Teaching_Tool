@@ -1295,6 +1295,9 @@ function showVerificationResult(result) {
         return `• ${d.freq}Hz: SNR ${d.snrDb}dB (Peak: ${d.peakDb}dB, Floor: ${d.localNoiseFloorDb}dB) ${d.detected ? '✓' : '✗'}${note}`;
       }).join('<br>');
       metricDetail += `<div style="margin-top:0.35rem; padding:0.35rem; background:rgba(0,0,0,0.15); border-radius:4px; font-size:0.68rem; line-height:1.4;">${breakdown}</div>`;
+      if (debugDetails.powerSpreadOk === false) {
+        metricDetail += `<div style="margin-top:0.25rem; font-size:0.68rem; color:var(--accent-red);">⚠️ Tone balance spread: ${debugDetails.powerSpreadDb}dB (max 25dB)</div>`;
+      }
     }
   } else if (result.method === 'ROOM_SPECTRAL') {
     const cosVal = result.cosineSimilarity !== undefined ? result.cosineSimilarity : (debugDetails.cosineSimilarity !== undefined ? debugDetails.cosineSimilarity : null);
