@@ -347,14 +347,14 @@ class AcousticComparator {
       });
     }
 
-    // Check chord balance: if 2 or more tones detected, their power spread must not exceed 12dB
+    // Check chord balance: allow up to 25dB spread to account for laptop speaker & phone mic EQ curves
     const detectedTones = snrDetails.filter(d => d.detected);
     let powerSpreadOk = true;
     let powerSpreadDb = 0;
     if (detectedTones.length >= 2) {
       const peaks = detectedTones.map(d => d.peakDb);
       powerSpreadDb = parseFloat((Math.max(...peaks) - Math.min(...peaks)).toFixed(2));
-      if (powerSpreadDb > 12.0) {
+      if (powerSpreadDb > 25.0) {
         powerSpreadOk = false;
       }
     }

@@ -524,7 +524,9 @@ app.post('/api/attendance/verify', (req, res) => {
       status: isVerified ? 'STAGE_2_VERIFIED' : 'ACOUSTIC_MISMATCH',
       reason: isVerified ?
         `Harmonic beacon chord verified (${chordResult.detectedCount}/3 in-room tones above ${minPeakDb}dB power gate)` :
-        `Beacon chord not detected in classroom audio (${chordResult.detectedCount}/3 in-room tones)`,
+        (!chordResult.powerSpreadOk ?
+          `Beacon tones unbalanced: spread ${chordResult.powerSpreadDb}dB exceeds 25dB limit (${chordResult.detectedCount}/3 tones)` :
+          `Beacon chord not detected in classroom audio (${chordResult.detectedCount}/3 in-room tones)`),
       debugDetails: {
         verificationMode,
         detectedCount: chordResult.detectedCount,
