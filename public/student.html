@@ -416,21 +416,16 @@
           <!-- Unified Attendance Content Container (Maintained for JS references) -->
           <div id="studentAttendanceTabContent">
             <!-- Live Attendance Verification Card -->
-            <div class="student-card" style="border-left: 4px solid #0d9488; text-align: center;">
+            <div class="student-card" style="border-left: 4px solid #0d9488; text-align: center; padding: 1.5rem 1.2rem;">
               <div class="student-card-title" style="justify-content: center;">
-                <i class="fa-solid fa-user-check" style="color: #0d9488;"></i> Live Attendance Verification
+                <i class="fa-solid fa-user-check" style="color: #0d9488;"></i> Attendance Check-in
               </div>
-              <p style="font-size: 0.82rem; color: #64748b; margin-bottom: 1rem;">
-                Acoustic room verification runs on-demand during scheduled checkpoints.
+              <div style="font-size: 2.3rem; margin: 0.5rem 0 0.8rem 0;">📡</div>
+              <p style="font-size: 0.88rem; color: #1e293b; font-weight: 700; margin: 0 0 0.35rem 0;">
+                Automatic In-Class Verification
               </p>
-
-              <!-- Instant Sample / Verify Button -->
-              <button id="debugInstantSampleBtn" type="button" class="btn-student-teal" style="padding: 0.85rem; font-size: 0.95rem;">
-                <i class="fa-solid fa-microphone-lines"></i> Verify My Attendance (3s Sample)
-              </button>
-
-              <p style="font-size: 0.75rem; color: #94a3b8; margin-top: 0.6rem;">
-                Microphone activates for 3 seconds • Zero audio stored or uploaded
+              <p style="font-size: 0.8rem; color: #64748b; margin: 0; line-height: 1.45;">
+                When the lecturer initiates an attendance check, a verification prompt will appear on your screen automatically.
               </p>
 
               <!-- Remote Zoom Section (If enabled by lecturer) -->
@@ -477,19 +472,6 @@
               </div>
               <div id="studentPaceFeedbackToast" style="display: none; font-size: 0.75rem; color: #15803d; font-weight: 700; text-align: center; margin-top: 0.5rem;">
                 ✓ Feedback sent anonymously to lecturer
-              </div>
-            </div>
-
-            <!-- Simulator & Diagnostics Card -->
-            <div class="student-card" style="background: #f8fafc; border: 1px dashed #cbd5e1;">
-              <span style="font-size: 0.75rem; color: #0284c7; font-weight: 700;">🔬 10-Minute Demo Simulator Mode:</span>
-              <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.82rem; cursor: pointer; color: #64748b; margin-top: 0.4rem;">
-                <input type="checkbox" id="simulateHallwayToggle" style="width: 16px; height: 16px; cursor: pointer;">
-                <span>Simulate Remote Spoof (Force Acoustic Mismatch)</span>
-              </label>
-              <div id="studentDiagnosticsBadge" style="margin-top: 0.6rem; padding: 0.4rem 0.6rem; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; font-size: 0.72rem; color: #64748b; font-family: var(--font-mono);">
-                <div>Device Audio SR: <strong id="studentDiagSR" style="color: #0284c7;">--</strong></div>
-                <div style="margin-top: 0.15rem;">Last Match: <strong id="studentDiagScore" style="color: #0d9488;">No sample yet</strong></div>
               </div>
             </div>
           </div>

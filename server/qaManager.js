@@ -286,7 +286,7 @@ class QAManager {
           createdAt: Date.now() - 3600000 * 18
         }
       ],
-      isPinned: true,
+      isPinned: false,
       isAnswered: true,
       isDismissed: false,
       createdAt: Date.now() - 3600000 * 48
@@ -346,7 +346,7 @@ class QAManager {
           createdAt: Date.now() - 3600000 * 15
         }
       ],
-      isPinned: true,
+      isPinned: false,
       isAnswered: true,
       isDismissed: false,
       createdAt: Date.now() - 3600000 * 30

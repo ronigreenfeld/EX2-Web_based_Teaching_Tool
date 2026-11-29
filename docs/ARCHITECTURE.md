@@ -13,8 +13,8 @@ The platform employs a decoupled Client-Server architecture operating over bidir
 ```mermaid
 flowchart TD
     subgraph ClientTier ["Client Tier (PWA & Web Applications)"]
-        LD["Lecturer Dashboard<br/>(Presentation, Roster, Polls, Q&A, Pace Gauge)"]
-        SP["Student PWA<br/>(Standby, Attendance, Micro-Polls, Anonymous Q&A)"]
+        LD["Lecturer Dashboard<br/>(Presentation, Roster, Polls, Q&A, Pace Gauge, Rubrics)"]
+        SP["Student PWA<br/>(Standby, Attendance, Micro-Polls, Anonymous Q&A, Socratic Review)"]
     end
 
     subgraph TransportTier ["Transport & Security Gateway (WSS / HTTPS)"]
@@ -30,10 +30,10 @@ flowchart TD
         direction TB
         subgraph ModAttendance ["Acoustic Presence Engine"]
             RBM["RollingBufferManager<br/>(25s Circular Host Audio Buffer)"]
-            AC["AcousticComparator<br/>(3-Layer Pipeline: Cadence, Room Baseline, Chime)"]
+            AC["AcousticComparator<br/>(3-Tier Waterfall: Cadence, Room Baseline, Chime)"]
         end
         subgraph ModEngagement ["Interactive Teaching Engines"]
-            QA["QABackchannelManager<br/>(Live & Offline Q&A, Upvote Deduplication)"]
+            QA["QABackchannelManager<br/>(Live & Offline Q&A, Upvote Deduplication, Dual Sorting)"]
             PQ["PollAndQuizEngine<br/>(Live Polls, Word Clouds, Distribution Aggregation)"]
             PM["PaceMeterController<br/>(5-Minute Rolling Exponential Decay)"]
         end
@@ -66,22 +66,23 @@ flowchart TD
 
 | Tier | Component | Primary Responsibility |
 | :--- | :--- | :--- |
-| **Client** | `LecturerDashboard` | Desktop cockpit: session setup, live roster monitor, acoustic waterfall status, poll launcher with Chart.js, Q&A moderation queue, and Excel export. |
-| **Client** | `StudentPWAApp` | Mobile PWA client: background standby, 3-second FFT audio capture, instant poll modal overlays, anonymous Q&A submission, and silent pace feedback. |
+| **Client** | `LecturerDashboard` | Desktop cockpit: 4 workspaces (Live Cockpit, Attendance Roster, Course Assignments Studio, Post-Lecture AI), session setup, live roster monitor, acoustic waterfall status, poll launcher with Chart.js, Q&A moderation queue with dual sorting (upvotes/newest), and Excel export. |
+| **Client** | `StudentPWAApp` | Mobile PWA client: background standby, 3-second FFT audio capture, clean attendance status badges (Stage 1, 2, or 3), instant poll modal overlays, anonymous Q&A submission, silent pace feedback, and Socratic draft review. |
 | **Client** | `PWAInstallationGate` | Identifies iOS Safari clients and enforces "Add to Home Screen" (`display-mode: standalone`) to unlock Web Push notifications and persistent execution. |
 | **Client** | `AudioDSPClient` | HTML5 Web Audio API engine: samples raw microphone input (`echoCancellation: false`), computes 512-bin FFT, and terminates audio tracks within 3 seconds. |
 | **Client** | `OfflineSyncManager` | Client-side IndexedDB caching engine: queues attendance proofs and Q&A interactions during network blackouts for automated synchronization upon reconnect. |
-| **Server** | `SessionCoordinator` | Central session state machine: manages room lifecycle, 4-digit PIN authentication, roster evaluation, and unified JSON event dispatching. |
+| **Server** | `SessionCoordinator` | Central session state machine: manages room lifecycle, 4-digit PIN authentication, roster evaluation, fail-open attendance finalization, and unified JSON event dispatching. |
 | **Server** | `RollingBufferManager` | In-memory 25-second circular host buffer: ingests continuous 50ms speech energy frames and 50Hz standardized room baseline slices for synchronized temporal alignment. |
-| **Server** | `AcousticComparator` | 3-Layer Waterfall presence engine: Layer 1 Speech Cadence ($r \ge 0.60$), Layer 2 Room Resonance Baseline ($\ge 60\%$) with Muffled Door Gate, and Layer 3 Harmonic Beacon Chime fallback. |
-| **Server** | `QABackchannelManager` | Manages real-time and post-lecture question feeds, single-vote upvote deduplication, author identity masking, and thread persistence. |
+| **Server** | `AcousticComparator` | 3-Tier Waterfall presence engine: Stage 1 Speech Cadence ($r \ge 0.60$), Stage 2 Room Resonance Baseline ($\ge 60\%$) with Muffled Door Gate, and Stage 3 Dynamic Harmonic Beacon Chime fallback with $1/N$ dynamic gain and clock skew elimination. |
+| **Server** | `QABackchannelManager` | Manages real-time and post-lecture question feeds, single-vote upvote deduplication, dual sorting (upvotes/newest), author identity masking, and thread persistence. |
 | **Server** | `PollAndQuizEngine` | Broadcasts single/multiple-choice polls and free-form word clouds; aggregates live vote distributions for real-time chart rendering. |
 | **Server** | `PaceMeterController` | Ingests anonymous student pace sentiment (Too Fast, Confused, Good Pace); maintains a 5-minute rolling exponential decay window visible strictly to the instructor. |
+| **Server** | `AssignmentManager` | Course assignment repository and lifecycle manager: manages specification files, due dates, student submissions, and instructor-hidden rubrics. |
 | **Server** | `MLVideoSummarizer` | Post-session multimodal video/audio summarizer using the Google Gemini API (`@google/genai`); synchronizes student questions against relative video timestamps. |
+| **Server** | `LLMReviewEngine` | Pre-submission draft reviewer using Google Gemini (`gemini-3.5-flash-lite`). Evaluates student repository archives (.zip) via in-memory extraction with directory blacklist/whitelist filtering, and PDF documents via Gemini File API against assignment requirements and hidden rubrics; returns integer `readiness_score` (1-10) and Socratic hints without disclosing code solutions. |
 | **Server** | `DeviceBindingService` | Security controller: enforces a single active JWT device token per student ID to prevent proxy attendance delegation. |
 | **Server** | `PushDispatcher` | RFC 8292 VAPID service: broadcasts high-priority push events to wake sleeping mobile service workers during checkpoints. |
 | **Server** | `SpreadsheetExporter` | Data compiler: formats combined attendance rosters, quiz performance, and timestamp logs into `.xlsx` and `.csv` workbooks. |
-| **Server** | `LLMReviewEngine` | Pre-submission draft reviewer using Google Gemini (`@google/genai`, `gemini-3.5-flash-lite`). Evaluates student repository archives (.zip) via in-memory extraction with strict blacklist/whitelist filtering, and PDF documents via Gemini File API against assignment requirements and hidden rubrics; returns integer `readiness_score` (1-10) and Socratic hints without disclosing code solutions. |
 
 ---
 
@@ -97,6 +98,7 @@ classDiagram
         +createSession(courseId: string, duration: int) string
         +broadcastEvent(eventType: string, payload: Object) void
         +handleClientDisconnect(studentId: string) void
+        +finalizeSession() SessionSummary
     }
 
     class MLVideoSummarizer {
@@ -108,7 +110,7 @@ classDiagram
         +submitQuestion(pin: string, studentId: string, text: string, isAnon: boolean) QuestionItem
         +upvoteQuestion(questionId: string, studentId: string) int
         +updateStatus(questionId: string, status: string) void
-        +getCourseForum(courseId: string) List~QuestionItem~
+        +getCourseForum(courseId: string, sortMode: string) List~QuestionItem~
     }
 
     class QuestionItem {
@@ -118,7 +120,9 @@ classDiagram
         +int upvotes
         +Set~string~ upvoterTokens
         +string status
-        +long timestamp
+        +boolean isPinned
+        +boolean isAnswered
+        +long createdAt
     }
 
     class PollAndQuizEngine {
@@ -167,6 +171,14 @@ classDiagram
         +evaluateWaterfall(stage1Payload: Object, stage2Payload: Object, hostBufferSlice: Object) Object
     }
 
+    class AssignmentManager {
+        -Map~string, Assignment~ assignments
+        +getAssignments(courseId: string, includeRubric: boolean) List~Assignment~
+        +getAssignmentById(id: string, includeRubric: boolean) Assignment
+        +createAssignment(data: Object) Assignment
+        +deleteAssignment(id: string) boolean
+    }
+
     class LLMReviewEngine {
         +processZipSubmission(zipInput: Buffer|string) string
         +evaluateSubmission(fileData: Buffer|string, fileType: string, assignmentText: string, hiddenRubric: string) ReviewOutput
@@ -176,6 +188,7 @@ classDiagram
     SessionCoordinator *-- PollAndQuizEngine
     SessionCoordinator *-- PaceMeterController
     SessionCoordinator *-- RollingBufferManager
+    SessionCoordinator *-- AssignmentManager
     SessionCoordinator ..> AcousticComparator
     SessionCoordinator ..> MLVideoSummarizer
     SessionCoordinator ..> LLMReviewEngine
@@ -208,7 +221,7 @@ sequenceDiagram
     SC->>Students: Broadcast: poll_closed (Correct Option, Class Summary)
 ```
 
-### Sequence B: Q&A Backchannel & Real-Time Upvoting
+### Sequence B: Q&A Backchannel, Upvoting & Dynamic Sorting
 ```mermaid
 sequenceDiagram
     autonumber
@@ -227,12 +240,19 @@ sequenceDiagram
     StudentB->>SC: upvote_question (q_104)
     SC->>QA: registerUpvote(q_104, studentB_Token)
     QA-->>SC: Updated Upvotes: 15
-    SC->>Lecturer: live_qa_reordered (q_104 rises to top of Lecturer console)
+    alt Lecturer Sort Mode: Upvotes First
+        SC->>Lecturer: live_qa_reordered (q_104 rises to top of Lecturer console)
+    else Lecturer Sort Mode: Newest First
+        SC->>Lecturer: live_qa_reordered (Sorted by question timestamp)
+    end
     Lecturer->>SC: mark_question_answered (q_104)
     SC->>StudentA: status_updated (q_104: Answered)
 ```
 
-### Sequence C: 3-Layer Waterfall Acoustic Presence Verification
+### Sequence C: 3-Tier Waterfall Acoustic Presence Verification
+
+![EduFlow 3-Tier Acoustic Waterfall Verification Engine](./assets/eduflow_3tier_acoustic_waterfall.jpg)
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -247,30 +267,33 @@ sequenceDiagram
     SC->>Student: High-Priority Web Push ("Attendance Checkpoint Active")
     
     rect rgb(240, 253, 244)
-        Note over Student,DSP: Layer 1: Speech Cadence Rhythm (0-3s upon tap)
-        Student->>DSP: Tap "Verify" -> Open Mic (3s capture window)
+        Note over Student,DSP: Stage 1: Speech Cadence Rhythm (0-3s upon tap)
+        Student->>DSP: Tap "Verify Presence" -> Open Mic (3s capture window)
         DSP->>DSP: Sample 60 frames @ 50ms in 300Hz-2500Hz band + FFT baseline
         DSP-->>Student: Return Verification Payload
         Student->>SC: POST /api/session/{pin}/verify-acoustic (Payload)
         SC->>Host: Extract time-aligned HostSlice from 25s buffer
         Host-->>SC: Return Baseline HostSlice
         SC->>AC: correlateSpeechEnvelopes(studentEnv, hostEnv, maxLag = 8 frames / 400ms)
-        alt Layer 1 Verified (Speech Active, r >= 0.60)
+        alt Stage 1 Verified (Speech Active, r >= 0.60)
             AC-->>SC: Correlation >= 0.60 (STAGE_1_VERIFIED)
-            SC-->>Student: 200 OK (VERIFIED: Speech Cadence Match)
+            SC-->>Student: 200 OK (VERIFIED: Stage 1 Speech Cadence Match)
             Student->>DSP: terminateMicTracks() [Microphone terminates immediately]
-        else Layer 1 Inconclusive -> Transition to Layer 2
-            Note over SC,AC: Layer 2: Room Spectral Baseline & Muffled Door Gate
+            Note over Student: Student UI shows clean green pass badge; returns to Standby in 3s
+        else Stage 1 Inconclusive -> Transition to Stage 2
+            Note over SC,AC: Stage 2: Room Spectral Baseline & Muffled Door Gate
             SC->>AC: compare(studentSlice, hostSlice)
-            alt Layer 2 Verified (Baseline >= 60% & Formants Present)
+            alt Stage 2 Verified (Baseline >= 60% & Formants >= 500Hz Present)
                 AC-->>SC: Confidence >= 60% (ROOM_SPECTRAL_VERIFIED)
-                SC-->>Student: 200 OK (VERIFIED: Room Baseline Resonance Match)
+                SC-->>Student: 200 OK (VERIFIED: Stage 2 Room Baseline Resonance Match)
                 Student->>DSP: terminateMicTracks() [Microphone terminates immediately]
+                Note over Student: Student UI shows clean green pass badge; returns to Standby in 3s
             else Muffled Barrier Detected (Mid-Highs Attenuated by Door/Wall)
                 AC-->>SC: Confidence Capped <= 28% (ACOUSTIC_MISMATCH: Closed Door Leakage)
                 SC-->>Student: 200 OK (Status: ACOUSTIC_MISMATCH - Rejected)
                 Student->>DSP: terminateMicTracks()
-            else Layer 2 Inconclusive & Time Remaining -> Fallback to Layer 3
+                Note over Student: Student UI shows clean red fail badge; retry active while window open
+            else Stage 2 Inconclusive & Time Remaining -> Fallback to Stage 3
                 SC-->>Student: 200 OK (Status: AWAIT_STAGE_2 - Schedule Chime Sample)
                 Note over Student: Maintain audio context; schedule 800ms sample at Second 20.0
             end
@@ -278,8 +301,8 @@ sequenceDiagram
     end
 
     rect rgb(254, 249, 195)
-        Note over Host,Student: Layer 3: Second 20.0 Harmonic Beacon Chime Fallback
-        Note over Host: Second 20.0: Play 400ms soft chime [1850Hz, 2450Hz, 3100Hz]
+        Note over Host,Student: Stage 3: Second 20.0 Harmonic Beacon Chime Fallback
+        Note over Host: Second 20.0: Play 400ms soft chime [1850Hz, 2450Hz, 3100Hz] with 1/N dynamic gain
         Host->>Host: playAcousticBeacon(1850, 2450, 3100, duration = 400ms)
         Student->>DSP: Sample 800ms window around Second 20 (fftSize = 4096)
         DSP-->>Student: Return Stage 2 FFT dB slice
@@ -287,26 +310,26 @@ sequenceDiagram
         Student->>SC: POST /api/session/{pin}/verify-beacon (FFT Slice)
         SC->>AC: detectChordPeaks(fftDbArray, sampleRate, 4096, targetFreqs)
         AC-->>SC: Relative SNR >= 5dB & Absolute Power >= -70dB (STAGE_2_VERIFIED)
-        SC-->>Student: 200 OK (VERIFIED: Harmonic Chime Match)
+        SC-->>Student: 200 OK (VERIFIED: Stage 3 Harmonic Chime Match)
+        Note over Student: Student UI shows clean green pass badge; returns to Standby in 3s
     end
     SC->>Host: WebSocket Update: Roster updated live on Lecturer Cockpit
 ```
 
-### 4.5 Pre-Submission Socratic Assignment Review Workflow (FR-16)
-
+### Sequence D: Pre-Submission Socratic Assignment Review Workflow (FR-16)
 ```mermaid
 sequenceDiagram
     autonumber
     actor Student as Student PWA
     participant Client as StudentAppClient
-    participant Server as REST API (/api/assignment/review)
+    participant Server as REST API (/api/assignment/:id/review)
     participant Engine as LLMReviewEngine
     participant AdmZip as In-Memory Zip Parser
     participant Gemini as Google Gemini API (gemini-3.5-flash-lite)
 
-    Note over Student, Client: Student navigates to Task Draft Review
+    Note over Student, Client: Student navigates to Homework Tab
     Student->>Client: Selects draft submission (repository.zip or report.pdf)
-    Client->>Server: HTTP POST /api/assignment/review (Multipart Form Data)
+    Client->>Server: HTTP POST /api/assignment/:id/review (Multipart Form Data)
     Server->>Engine: evaluateSubmission(filePath, ext, assignmentText, hiddenRubric)
 
     alt Submission is ZIP Archive
@@ -331,8 +354,6 @@ sequenceDiagram
 ## 5. Pre-Submission Assignment Review Pipeline (`LLMReviewEngine`)
 
 The `LLMReviewEngine` enables autonomous, pre-submission formative assessment of student codebases and mathematical proofs prior to final grading. It enforces strict resource safety boundaries and pedagogical guardrails.
-
-### 5.1 Ingestion & Evaluation Pipeline Flowchart
 
 ```mermaid
 flowchart TD
@@ -387,7 +408,7 @@ flowchart TD
     JsonParse --> Dispatch
 ```
 
-### 5.2 Technical Specifications & Guardrails
+### Technical Specifications & Guardrails
 
 | Parameter | Specification | Engineering Justification |
 | :--- | :--- | :--- |
@@ -413,6 +434,8 @@ flowchart TD
   "authorMasked": "Anonymous Student",
   "upvotes": 18,
   "status": "ACTIVE",
+  "isPinned": false,
+  "isAnswered": false,
   "timestamp": 1731110412000
 }
 ```
@@ -470,16 +493,18 @@ flowchart TD
 ### Pre-Submission Assignment Review Payload (FR-16):
 ```json
 {
-  "readiness_score": 7,
+  "readiness_score": 8,
   "missing_requirements": [
-    "Array of missing deliverables, e.g., 'No README found'"
+    "No README.md documentation file found in archive root",
+    "Missing automated test script"
   ],
   "common_pitfalls_found": [
-    "Array of logical errors, unhandled edge cases, or antipatterns detected"
+    "Voxel stepping step vector lacks normalization",
+    "Unhandled degenerate plane point condition"
   ],
   "socratic_hints": [
-    "Array of guiding questions to help the student think, without giving the final answer"
+    "How does the algorithm handle non-square volume dimensions?",
+    "Review how epsilon tolerance prevents division by zero in plane normal computation."
   ]
 }
 ```
-*Note: `readiness_score` is an integer from 1 to 10 representing how close the draft is to completion.*

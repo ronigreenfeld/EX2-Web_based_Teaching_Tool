@@ -12,6 +12,7 @@
 let socket = null;
 let currentPin = null;
 let currentSession = null;
+let currentCourseId = 'CS101';
 let currentRoster = [];
 let activeFilter = 'all'; // 'all' | 'present' | 'late' | 'absent'
 let searchQuery = '';
@@ -149,6 +150,21 @@ function setupEventListeners() {
     cleanQABtn.addEventListener('click', () => {
       hideAnswered = !hideAnswered;
       cleanQABtn.textContent = hideAnswered ? '👁️ Show All' : '🧹 Clean Answered';
+      renderLecturerQA(currentQuestions);
+    });
+  }
+
+  // Q&A Sort Selector
+  const qaSortSelect = document.getElementById('qaSortSelect');
+  if (qaSortSelect) {
+    qaSortSelect.addEventListener('change', (e) => {
+      qaSortMode = e.target.value;
+      const indicator = document.getElementById('qaSortIndicatorText');
+      if (indicator) {
+        indicator.textContent = qaSortMode === 'newest'
+          ? 'Sorted by newest questions first ⏱️'
+          : 'Ranked dynamically by student upvotes 👍';
+      }
       renderLecturerQA(currentQuestions);
     });
   }
@@ -410,6 +426,8 @@ async function createOrLoadSession(courseId = 'CS101') {
     if (data.session) {
       currentSession = data.session;
       currentPin = data.session.pin;
+      currentCourseId = courseId;
+      window.currentCourseId = courseId;
       document.getElementById('displayPin').textContent = currentPin;
 
       socket.emit('join_session', { pin: currentPin, role: 'lecturer' });
@@ -431,6 +449,9 @@ async function createOrLoadSession(courseId = 'CS101') {
       applySettingsToUI(currentSession);
       await loadCourseLessonsDropdown(courseId);
       await refreshSessionData();
+      if (typeof loadLecturerAssignments === 'function') {
+        await loadLecturerAssignments(courseId);
+      }
     }
   } catch (err) {
     console.error('Session initialization error:', err);
@@ -557,11 +578,12 @@ async function loadCoursePreset(courseId) {
     if (data.session) {
       currentSession = data.session;
       currentCourseId = courseId;
+      window.currentCourseId = courseId;
       applyCourseHeader(currentSession);
       await loadCourseLessonsDropdown(courseId);
       await refreshSessionData();
       if (typeof loadLecturerAssignments === 'function') {
-        loadLecturerAssignments();
+        loadLecturerAssignments(courseId);
       }
     }
   } catch (err) {
@@ -1345,6 +1367,7 @@ window.openAuditNoteModal = function(studentId) {
  */
 let currentQuestions = [];
 let hideAnswered = false;
+let qaSortMode = 'upvotes';
 
 function renderLecturerQA(questions) {
   currentQuestions = questions || [];
@@ -1354,9 +1377,24 @@ function renderLecturerQA(questions) {
 
   if (countEl) countEl.textContent = currentQuestions.length;
 
-  const displayList = hideAnswered 
+  let displayList = hideAnswered 
     ? currentQuestions.filter(q => !q.isAnswered)
-    : currentQuestions;
+    : [...currentQuestions];
+
+  // Apply sorting: Pinned always stays on top, then sort by selected mode
+  displayList.sort((a, b) => {
+    if (a.isPinned !== b.isPinned) {
+      return a.isPinned ? -1 : 1;
+    }
+    if (qaSortMode === 'newest') {
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    } else {
+      if ((b.upvotes || 0) !== (a.upvotes || 0)) {
+        return (b.upvotes || 0) - (a.upvotes || 0);
+      }
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    }
+  });
 
   if (!displayList || displayList.length === 0) {
     container.innerHTML = `
@@ -2636,12 +2674,15 @@ function setupLecturerAssignmentListeners() {
   loadLecturerAssignments();
 }
 
-async function loadLecturerAssignments() {
+async function loadLecturerAssignments(targetCourseId) {
   const container = document.getElementById('lecturerAssignmentsContainer');
   if (!container) return;
 
   const countBadge = document.getElementById('lecturerAsgCountBadge');
-  const courseId = currentCourseId || 'CS101';
+  const courseDropdown = document.getElementById('courseSelectDropdown');
+  const courseId = targetCourseId || currentCourseId || (courseDropdown ? courseDropdown.value : '') || 'CS101';
+  currentCourseId = courseId;
+  window.currentCourseId = courseId;
 
   try {
     const res = await fetch(`/api/assignments?courseId=${encodeURIComponent(courseId)}&role=lecturer`);
@@ -2754,6 +2795,7 @@ async function loadLecturerAssignments() {
 
 // Make loadLecturerAssignments globally available for view switching
 window.loadLecturerAssignments = loadLecturerAssignments;
+window.currentCourseId = currentCourseId;
 
 async function deleteLecturerAssignment(id) {
   if (!confirm('Are you sure you want to delete this assignment? It will be removed immediately from both the lecturer cockpit and all student screens.')) {

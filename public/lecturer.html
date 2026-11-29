@@ -312,16 +312,22 @@
 
           <!-- Card 1: Live Q&A Backchannel & Moderation (Moved to Top) -->
           <div class="lecturer-card" style="flex: 1.35; display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 14px 16px;">
-            <div class="lecturer-card-header" style="margin-bottom: 8px;">
+            <div class="lecturer-card-header" style="margin-bottom: 8px; flex-wrap: wrap; gap: 6px;">
               <h3 class="lecturer-card-title">
                 <i class="fa-solid fa-comments" style="color: #0d9488;"></i> Live Q&A Backchannel (<span id="lecturerQACount" style="color: #0d9488;">0</span>)
               </h3>
-              <button id="qaClearDismissedBtn" class="btn-student-outline" style="width: auto; font-size: 0.72rem; padding: 0.25rem 0.55rem;">
-                <i class="fa-solid fa-broom"></i> Clean Answered
-              </button>
+              <div style="display: flex; gap: 6px; align-items: center;">
+                <select id="qaSortSelect" class="form-input" style="width: auto; font-size: 0.72rem; padding: 0.2rem 0.5rem; font-weight: 600; border-radius: 6px; cursor: pointer;">
+                  <option value="upvotes">🔥 Sort by Upvotes</option>
+                  <option value="newest">⏱️ Sort by Newest</option>
+                </select>
+                <button id="qaClearDismissedBtn" class="btn-student-outline" style="width: auto; font-size: 0.72rem; padding: 0.25rem 0.55rem;">
+                  <i class="fa-solid fa-broom"></i> Clean Answered
+                </button>
+              </div>
             </div>
             <div style="font-size: 0.72rem; color: #64748b; margin-bottom: 0.5rem; display: flex; justify-content: space-between;">
-              <span>Ranked dynamically by student upvotes 👍</span>
+              <span id="qaSortIndicatorText">Ranked dynamically by student upvotes 👍</span>
               <span>Real-time question feed</span>
             </div>
 
@@ -892,7 +898,9 @@
 
       // Automatically refresh active assignments when navigating to assignments view
       if (viewId === 'assignments' && typeof window.loadLecturerAssignments === 'function') {
-        window.loadLecturerAssignments();
+        const courseSelect = document.getElementById('courseSelectDropdown');
+        const courseId = window.currentCourseId || (courseSelect ? courseSelect.value : '') || 'CS101';
+        window.loadLecturerAssignments(courseId);
       }
 
       // Trigger window resize so Chart.js and audio canvas resize smoothly

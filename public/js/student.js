@@ -598,18 +598,6 @@ function setupEventListeners() {
     });
   }
 
-  const debugSampleBtn = document.getElementById('debugInstantSampleBtn');
-  if (debugSampleBtn) {
-    debugSampleBtn.addEventListener('click', () => {
-      document.getElementById('studentStandbyScreen').style.display = 'none';
-      document.getElementById('studentCheckpointScreen').style.display = 'block';
-      if (!activeCheckpoint) {
-        activeCheckpoint = { checkpointIndex: 1, serverTime: Date.now() };
-      }
-      startAcousticVerification();
-    });
-  }
-
   const dismissBtn = document.getElementById('dismissResultBtn');
   if (dismissBtn) {
     dismissBtn.addEventListener('click', () => {
@@ -1068,9 +1056,8 @@ async function startAcousticVerification() {
   const countdownText = document.getElementById('samplingCountdown');
   countdownText.textContent = '3';
 
-  // Check demo simulation toggle (Simulate Hallway)
-  const isSimulatedHallway = document.getElementById('simulateHallwayToggle') ? 
-    document.getElementById('simulateHallwayToggle').checked : false;
+  // Real in-class acoustic verification
+  const isSimulatedHallway = false;
 
   try {
     const isBeaconOnly = activeCheckpoint.verificationMode === 'beacon_only';
@@ -1261,108 +1248,69 @@ function showVerificationResult(result) {
     autoDismissTimeout = null;
   }
 
-  const diagSR = document.getElementById('studentDiagSR');
-  if (diagSR && dspClient && dspClient.audioCtx) {
-    diagSR.textContent = (dspClient.audioCtx.sampleRate / 1000).toFixed(1) + ' kHz';
-  }
-  const diagScore = document.getElementById('studentDiagScore');
-  if (diagScore) {
-    diagScore.textContent = `${result.confidenceScore}% (${result.status})`;
-    diagScore.className = result.isVerified ? 'text-emerald' : 'text-red';
-  }
-
-  const methodLabel = result.method === 'HARMONIC_BEACON_CHORD' ? 'Option 3: 🔔 Harmonic Beacon Chime' :
-                      (result.method === 'SPEECH_ENVELOPE' ? 'Option 1: 🎙️ Speech Cadence Rhythm' :
-                      (result.method === 'ROOM_SPECTRAL' ? 'Option 2: 🏢 Room Spectral Baseline' : (result.methodLabel || 'Acoustic Signature Match')));
-
-  const debugDetails = result.debugDetails || {};
-  let metricDetail = '';
-  if (result.method === 'SPEECH_ENVELOPE') {
-    metricDetail = `Pearson Correlation r = ${(result.correlation !== undefined ? (result.correlation * 100).toFixed(1) + '%' : (debugDetails.pearsonR !== undefined ? (debugDetails.pearsonR * 100).toFixed(1) + '%' : 'N/A'))} (Threshold ≥ 60%)`;
-  } else if (result.method === 'HARMONIC_BEACON_CHORD') {
-    const tonesCount = debugDetails.detectedCount !== undefined ? debugDetails.detectedCount : 0;
-    const minSnr = debugDetails.minSnrDb !== undefined ? debugDetails.minSnrDb : 5.0;
-    const minPeak = debugDetails.minPeakDb !== undefined ? debugDetails.minPeakDb : -70.0;
-    metricDetail = `Beacon Tones Detected: ${tonesCount}/3 (In-Room Power ≥ ${minPeak}dB & SNR ≥ ${minSnr}dB)`;
-    if (Array.isArray(debugDetails.snrDetails) && debugDetails.snrDetails.length > 0) {
-      const breakdown = debugDetails.snrDetails.map(d => {
-        let note = '';
-        if (!d.detected) {
-          if (!d.isPowerOk && !d.isSnrOk) note = ' (Weak Power & SNR)';
-          else if (!d.isPowerOk) note = ` (Weak Peak < ${minPeak}dB)`;
-          else if (!d.isSnrOk) note = ` (Low SNR < ${minSnr}dB)`;
-        }
-        return `• ${d.freq}Hz: SNR ${d.snrDb}dB (Peak: ${d.peakDb}dB, Floor: ${d.localNoiseFloorDb}dB) ${d.detected ? '✓' : '✗'}${note}`;
-      }).join('<br>');
-      metricDetail += `<div style="margin-top:0.35rem; padding:0.35rem; background:rgba(0,0,0,0.15); border-radius:4px; font-size:0.68rem; line-height:1.4;">${breakdown}</div>`;
-      if (debugDetails.powerSpreadOk === false) {
-        metricDetail += `<div style="margin-top:0.25rem; font-size:0.68rem; color:var(--accent-red);">⚠️ Tone balance spread: ${debugDetails.powerSpreadDb}dB (max 25dB)</div>`;
-      }
-    }
-  } else if (result.method === 'ROOM_SPECTRAL') {
-    const cosVal = result.cosineSimilarity !== undefined ? result.cosineSimilarity : (debugDetails.cosineSimilarity !== undefined ? debugDetails.cosineSimilarity : null);
-    const peakVal = result.peakOverlapRatio !== undefined ? result.peakOverlapRatio : (debugDetails.peakOverlapRatio !== undefined ? debugDetails.peakOverlapRatio : null);
-    const cosText = cosVal !== null ? (cosVal * 100).toFixed(1) + '%' : 'N/A';
-    const peakText = peakVal !== null ? (peakVal * 100).toFixed(1) + '%' : 'N/A';
-    metricDetail = `Cosine Sim: ${cosText} (Target ≥ 50%) | Peak Overlap: ${peakText} (Target ≥ 40%)<br>Combined Match Score: ${result.confidenceScore}% (Threshold ≥ 60%)`;
-  } else {
-    metricDetail = result.reason || 'Verification evaluated';
-  }
-
-  const baselineStateText = debugDetails.enableRoomBaseline !== undefined ? 
-    (debugDetails.enableRoomBaseline ? '🏢 Layer 2 Active (Fallback ON)' : '🚫 Layer 2 Disabled (Bypassed)') : 
-    'Standard Pipeline';
-
-  const diagSnippet = `
-    <div style="margin-top: 1rem; padding: 0.75rem 0.9rem; background: var(--bg-secondary); border: 1.5px dashed var(--accent-cyan); border-radius: 8px; text-align: left; font-size: 0.78rem;">
-      <div style="font-weight: 800; color: var(--accent-cyan); display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
-        <span>🔬 [DEBUG INSPECTION] Verification Breakdown:</span>
-        <span class="badge" style="font-size: 0.65rem; background: var(--accent-cyan-light); color: var(--accent-cyan);">${result.stage ? 'Stage ' + result.stage : 'Direct'}</span>
-      </div>
-      <div style="margin-bottom: 0.25rem;">
-        <span class="text-subtle">Verified via Option:</span>
-        <strong style="color: var(--text-main);">${methodLabel}</strong>
-      </div>
-      <div style="margin-bottom: 0.25rem;">
-        <span class="text-subtle">Engine Metric:</span>
-        <code style="font-family: var(--font-mono); color: ${result.isVerified ? 'var(--accent-emerald)' : 'var(--accent-red)'}; font-weight: 700;">${metricDetail}</code>
-      </div>
-      <div style="margin-bottom: 0.25rem;">
-        <span class="text-subtle">Room Baseline Config:</span>
-        <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600;">${baselineStateText}</span>
-      </div>
-      <div style="font-size: 0.72rem; color: var(--text-subtle); margin-top: 0.4rem; border-top: 1px dotted var(--border-color); padding-top: 0.3rem;">
-        ℹ️ Note: This debug breakdown is visible for algorithm evaluation and testing.
-      </div>
-    </div>
-  `;
+  // Determine stage and verification method name
+  const stageNum = result.stage || (result.method === 'HARMONIC_BEACON_CHORD' ? 2 : 1);
+  const stageName = result.method === 'HARMONIC_BEACON_CHORD' ? 'Acoustic Beacon Chime' :
+                    (result.method === 'ROOM_SPECTRAL' ? 'Room Spectral Baseline' : 'Speech Cadence');
+  const stageLabel = `Stage ${stageNum} (${stageName})`;
 
   if (result.isVerified) {
     card.className = 'result-card success';
     card.innerHTML = `
-      <div style="font-size: 3rem; margin-bottom: 0.5rem;">✅</div>
-      <h2 class="text-emerald" style="font-size: 1.5rem; margin-bottom: 0.3rem;">Verified in Classroom</h2>
-      <p style="font-size: 1.1rem; font-weight: 700; color: var(--text-main);">${result.confidenceScore}% Confidence Score</p>
-      <p class="text-muted" style="font-size: 0.85rem; margin-top: 0.5rem;">${result.reason || 'Room acoustic harmonics verified against lecturer host.'}</p>
-      ${diagSnippet}
+      <div style="font-size: 3.2rem; margin-bottom: 0.4rem;">✅</div>
+      <h2 class="text-emerald" style="font-size: 1.5rem; margin-bottom: 0.5rem; font-weight: 800;">Verified in Classroom</h2>
+      <div style="display: inline-block; background: rgba(21, 128, 61, 0.12); color: #15803d; font-weight: 700; font-size: 0.85rem; padding: 0.4rem 0.95rem; border-radius: 999px; border: 1px solid rgba(21, 128, 61, 0.25); margin-top: 0.2rem;">
+        Verified via ${stageLabel}
+      </div>
+      <p style="font-size: 0.78rem; color: #64748b; margin-top: 1rem; margin-bottom: 0;">
+        Returning to standby in <span id="autoDismissCountdown">3</span>s...
+      </p>
     `;
-    // Debug Mode: Keep retry button visible on success to allow repeated testing
+
+    // On success: hide retry container completely (return automatically)
     if (retryContainer) {
-      retryContainer.style.display = 'block';
-      if (retryBtn) retryBtn.textContent = '🔄 Sample Again (Debug Mode)';
+      retryContainer.style.display = 'none';
     }
+
+    // Auto-return to standby after 3 seconds
+    let returnSec = 3;
+    const countdownEl = document.getElementById('autoDismissCountdown');
+    const dismissInterval = setInterval(() => {
+      returnSec--;
+      if (countdownEl) countdownEl.textContent = returnSec;
+      if (returnSec <= 0) {
+        clearInterval(dismissInterval);
+      }
+    }, 1000);
+
+    autoDismissTimeout = setTimeout(() => {
+      clearInterval(dismissInterval);
+      returnToStandby();
+    }, 3000);
+
   } else {
     card.className = 'result-card danger';
     card.innerHTML = `
-      <div style="font-size: 3rem; margin-bottom: 0.5rem;">❌</div>
-      <h2 class="text-red" style="font-size: 1.5rem; margin-bottom: 0.3rem;">Acoustic Mismatch</h2>
-      <p style="font-size: 1.1rem; font-weight: 700; color: var(--text-main);">${result.confidenceScore}% Match (Rejected)</p>
-      <p class="text-muted" style="font-size: 0.85rem; margin-top: 0.5rem;">${result.reason || 'Room acoustic spectrum does not match classroom.'}</p>
-      ${diagSnippet}
+      <div style="font-size: 3.2rem; margin-bottom: 0.4rem;">❌</div>
+      <h2 class="text-red" style="font-size: 1.5rem; margin-bottom: 0.5rem; font-weight: 800;">Acoustic Mismatch</h2>
+      <div style="display: inline-block; background: rgba(220, 38, 38, 0.1); color: #dc2626; font-weight: 700; font-size: 0.85rem; padding: 0.4rem 0.95rem; border-radius: 999px; border: 1px solid rgba(220, 38, 38, 0.25); margin-top: 0.2rem;">
+        Evaluated at ${stageLabel}
+      </div>
     `;
+
+    // If verification failed and window is still open, allow student to retry
     if (retryContainer) {
       retryContainer.style.display = 'block';
-      if (retryBtn) retryBtn.textContent = '🔄 Sample Again (Debug Mode)';
+      if (retryBtn) {
+        retryBtn.textContent = '🔄 Retry Sampling (Window Open)';
+        retryBtn.className = 'btn-student-teal';
+        retryBtn.style.display = 'block';
+      }
+      const dismissBtn = document.getElementById('dismissResultBtn');
+      if (dismissBtn) {
+        dismissBtn.style.display = 'block';
+        dismissBtn.textContent = 'Return to Standby ➔';
+      }
     }
   }
 }

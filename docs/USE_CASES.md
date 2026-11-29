@@ -8,8 +8,8 @@
 
 | Actor | Classification | Role Description |
 | :--- | :--- | :--- |
-| **Lecturer** | Primary Host | Controls session lifecycle, initiates acoustic checkpoints, moderates Q&A, launches polls, reviews pace feedback, and triggers AI summaries. |
-| **In-Person Student** | Primary Client | Enrolled attendee located physically inside the lecture hall; verifies acoustic presence, participates in polls, asks questions, and provides pace feedback. |
+| **Lecturer** | Primary Host | Controls session lifecycle, initiates acoustic checkpoints, moderates Q&A with dual sorting, launches polls, reviews pace feedback, manages assignments, and triggers AI summaries. |
+| **In-Person Student** | Primary Client | Enrolled attendee located physically inside the lecture hall; verifies acoustic presence, participates in polls, asks questions, provides pace feedback, and reviews homework drafts. |
 | **Remote Student (Hybrid)** | Secondary Client | Student authorized to attend via Zoom/Teams; bypasses acoustic verification using an instructor-issued session passcode. |
 | **Hesitant Student** | Client Persona | In-class attendee utilizing anonymous question masking to seek clarification without peer intimidation. |
 | **Department Auditor** | Administrative Reviewer | Audits cryptographic attendance logs, quorum calculations, and gradebook spreadsheet exports. |
@@ -22,21 +22,23 @@
 
 ```mermaid
 flowchart TD
-    A["1. Student Enters Hall"] --> B["2. Scan QR or Enter 4-Digit PIN"]
+    A["1. Student Enters Lecture Hall"] --> B["2. Scan QR or Enter 4-Digit PIN"]
     B --> C["3. NTP Handshake & Standby Mode"]
     C --> D{"Active Lecture Event"}
     
     D -->|Push Notification| E["4. Acoustic Checkpoint (3s Sample)"]
-    E --> F["5. Multi-Layer Verification (Present)"]
+    E --> F["5. 3-Tier Verification (Present)"]
     
     D -->|Real-Time Activity| G["6. Interactive Engagement Tabs"]
-    G --> H["Ask / Upvote Questions (Anonymous / Public)"]
+    G --> H["Ask / Upvote Questions (Dual Sorting, Anon / Public)"]
     G --> I["Answer 30s Micro-Polls & Word Clouds"]
     G --> J["Tap Discreet Pace Feedback"]
     
-    F --> K["7. Lecture Concludes"]
-    G --> K
-    K --> L["8. Post-Session Multimodal AI Summary & Forum"]
+    D -->|Homework Draft| K["7. Socratic Assignment Review (ZIP / PDF)"]
+    
+    F --> L["8. Lecture Concludes (Fail-Open or Quorum)"]
+    G --> L
+    L --> M["9. Post-Session Multimodal AI Summary & Forum"]
 ```
 
 ---
@@ -71,7 +73,7 @@ flowchart TD
 
 ---
 
-### UC-03: Autonomous Acoustic Presence Verification
+### UC-03: Autonomous Acoustic Presence Verification (3-Tier Waterfall)
 * **Primary Actor:** In-Person Student & Lecturer Host
 * **Preconditions:** Session is active; automated checkpoint timer fires or lecturer clicks "Verify Presence Now".
 * **Main Action Flow:**
@@ -83,12 +85,12 @@ flowchart TD
   6. Client computes 60 frames (50ms each) of 300Hz-2500Hz bandpass energy alongside a 512-bin FFT frequency spectrum.
   7. Client transmits the payload to `POST /api/session/{pin}/verify-acoustic`.
   8. Server extracts the temporally matching 3-second slice from the host rolling buffer using the student's normalized timestamp.
-  9. Server executes Layer 1 evaluation: computes Lagged Pearson Cross-Correlation ($r$) across $\pm 8$ frames ($\pm 400\text{ms}$).
-  10. If $r \ge 0.60$, server returns HTTP 200 `STAGE_1_VERIFIED`. Student device immediately terminates microphone tracks and displays "Verified In-Class".
-  11. If speech was absent, server transitions to Layer 2: extracts stationary room resonances (150Hz-450Hz) and computes Cosine Similarity.
-  12. If Cosine Similarity $\ge 60\%$ and mid-high formants are verified, server returns HTTP 200 `STAGE_1_VERIFIED` and client closes microphone tracks.
+  9. Server executes Stage 1 evaluation: computes Lagged Pearson Cross-Correlation ($r$) across $\pm 8$ frames ($\pm 400\text{ms}$).
+  10. If $r \ge 0.60$, server returns HTTP 200 `STAGE_1_VERIFIED`. Student device immediately terminates microphone tracks, displays a clean pass badge ("Verified via Stage 1 (Speech Cadence)"), and automatically returns to Standby Mode after 3 seconds.
+  11. If speech was absent, server transitions to Stage 2: extracts stationary room resonances (150Hz-450Hz) and computes Cosine Similarity.
+  12. If Cosine Similarity $\ge 60\%$ and mid-high formants are verified, server returns HTTP 200 `STAGE_1_VERIFIED`, client terminates microphone tracks, displays "Verified via Stage 2 (Room Resonance)", and automatically returns to Standby Mode after 3 seconds.
   13. Lecturer dashboard increments the live "Present" metric and marks the student green on the real-time roster.
-* **Alternate Flow (Layer 3 Beacon Fallback):** If Layers 1 and 2 are inconclusive, the host automatically plays a 400ms chord (1850Hz, 2450Hz, 3100Hz) at second 20.0. The student client captures an 800ms window, validates relative SNR $\ge 5.0\text{dB}$, and passes Layer 3.
+* **Alternate Flow (Stage 3 Beacon Fallback):** If Stages 1 and 2 are inconclusive, the host automatically plays a 400ms chord (1850Hz, 2450Hz, 3100Hz) at second 20.0 with $1/N$ dynamic gain. The student client captures an 800ms window, validates relative SNR $\ge 5.0\text{dB}$, displays "Verified via Stage 3 (Acoustic Beacon)", and returns to Standby Mode.
 
 ---
 
@@ -98,25 +100,27 @@ flowchart TD
 * **Main Action Flow:**
   1. Student receives the checkpoint push notification and taps "Verify Presence".
   2. Client records a 3-second audio sample and posts the FFT spectrum to the server.
-  3. Server executes Layer 1: speech cadence fails due to hallway acoustic isolation.
-  4. Server executes Layer 2: evaluates frequency distribution. The Muffled Door Barrier Gate detects heavy low-frequency bass leakage while formants above $500\text{Hz}$ are severely attenuated.
+  3. Server executes Stage 1: speech cadence fails due to hallway acoustic isolation.
+  4. Server executes Stage 2: evaluates frequency distribution. The Muffled Door Barrier Gate detects heavy low-frequency bass leakage while formants above $500\text{Hz}$ are severely attenuated.
   5. System flags acoustic obstruction, hard-caps the confidence score at $\le 28\%$, and marks status `ACOUSTIC_MISMATCH`.
-  6. Server returns HTTP 200 with status `ACOUSTIC_MISMATCH`. Student screen displays "Acoustic Mismatch: Physical Presence Not Verified".
+  6. Server returns HTTP 200 with status `ACOUSTIC_MISMATCH`. Student screen displays a clean red cross failure card with an active "Retry Verification" button (functional strictly while the 25-second window remains active).
   7. Student status remains `ABSENT` on the lecturer roster.
 
 ---
 
-### UC-05: Quorum Attendance Evaluation (Restroom Break Tolerance)
-* **Primary Actor:** In-Person Student
-* **Preconditions:** Lecturer schedules 3 random checkpoints ($N = 3$) across a 90-minute lecture.
-* **Main Action Flow:**
-  1. Student passes Checkpoint 1 during minute 15. Status: 1/1 verified.
-  2. Student temporarily leaves the hall to visit the restroom during minute 50.
-  3. Checkpoint 2 triggers during minute 52; student does not respond within the 25-second window. Status: 1/2 verified.
-  4. Student returns to class and successfully verifies Checkpoint 3 during minute 78. Status: 2/3 verified.
-  5. Lecturer clicks "End Lesson".
-  6. SessionCoordinator applies the quorum rule: $\text{Verified Count} \ge \lceil N / 2 \rceil$ (2 passes out of 3 meets threshold).
-  7. System marks the student's final lesson status as `PRESENT`.
+### UC-05: Quorum Attendance Evaluation & Fail-Open Finalization
+* **Primary Actor:** In-Person Student & Lecturer
+* **Preconditions:** Lecturer runs a lecture session with scheduled checkpoints.
+* **Main Action Flow (Quorum Attendance):**
+  1. Lecturer schedules 3 random checkpoints ($N = 3$) across a 90-minute lecture.
+  2. Student passes Checkpoint 1 during minute 15. Status: 1/1 verified.
+  3. Student temporarily leaves the hall to visit the restroom during minute 50.
+  4. Checkpoint 2 triggers during minute 52; student does not respond within the 25-second window. Status: 1/2 verified.
+  5. Student returns to class and successfully verifies Checkpoint 3 during minute 78. Status: 2/3 verified.
+  6. Lecturer clicks "End Lesson".
+  7. SessionCoordinator applies the quorum rule: $\text{Verified Count} \ge \lceil N / 2 \rceil$ (2 passes out of 3 meets threshold).
+  8. System marks the student's final lesson status as `PRESENT`.
+* **Alternate Flow (Fail-Open Zero-Checkpoint Protection):** If a lecturer delivers a lecture and clicks "End Lesson" without having triggered any checkpoints ($N = 0$), the system invokes the institutional Fail-Open policy: all enrolled students are automatically granted 100% presence to protect students from unannounced absence penalties.
 
 ---
 
@@ -160,8 +164,8 @@ flowchart TD
 
 ---
 
-### UC-09: Live Anonymous Q&A Backchannel & Peer Upvoting
-* **Primary Actor:** Hesitant Student & In-Person Peers
+### UC-09: Live Anonymous Q&A Backchannel, Upvoting & Dynamic Sorting
+* **Primary Actor:** Hesitant Student, Peers & Lecturer
 * **Preconditions:** Student encounters a point of confusion during complex derivation.
 * **Main Action Flow:**
   1. Student opens the "Live Q&A" tab on their PWA.
@@ -170,8 +174,11 @@ flowchart TD
   4. Question appears instantly on all student feeds and the lecturer's moderation queue.
   5. Multiple classmates review the query and tap the "Upvote" button.
   6. Server registers upvotes, enforces a single upvote per token, and dynamically recalculates question ranks.
-  7. Question rises to the top of the lecturer console with a badge showing 24 upvotes.
+  7. Lecturer selects between two sorting modes on the cockpit:
+     - **Sort by Upvotes:** Questions rank dynamically by peer upvotes; the top difficulty surfaces first.
+     - **Sort by Newest:** Questions sort chronologically by submission time, ensuring freshly posed questions appear immediately.
   8. Lecturer addresses the question verbally, clicks "Mark Answered" on the dashboard, and the status updates across all student devices.
+  9. Lecturer can also click "Pin" to anchor a critical announcement or "Dismiss" to remove off-topic submissions.
 
 ---
 
@@ -270,7 +277,7 @@ flowchart TD
 * **Primary Actor:** In-Person Student & Lecturer
 * **Preconditions:** Lecturer has published a course assignment with a specification document and hidden grading rubric.
 * **Main Action Flow:**
-  1. **Student selects assignment:** In the mobile PWA, student navigates to the "Homework" tab and selects the desired assignment from the compact list. The detail view opens, providing direct "Open" and "Download" buttons for the official specification document.
+  1. **Student selects assignment:** In the mobile PWA, student navigates to the "Homework" tab. Assignments load automatically for the student's enrolled course. Student clicks an assignment to inspect due dates, description, and direct "Open" / "Download" specification links.
   2. **Uploads draft (ZIP / PDF):** Student taps the upload dropzone and selects their pre-submission draft (a single `.pdf` derivation document or a repository `.zip` archive, supported up to 350 MB).
-  3. **System processes draft (~15 seconds):** Client transmits the file to `POST /api/assignment/:id/review`. The backend in-memory extractor parses the archive, applies directory blacklists (`.git`, `node_modules`, `venv`), extracts code text within memory budgets (or uploads PDF via Gemini File API), and queries Google Gemini 3.5 Flash-Lite against the instructor's hidden rubric.
+  3. **System processes draft in memory (~15 seconds):** Client transmits the file to `POST /api/assignment/:id/review`. The backend in-memory extractor parses the archive, applies directory blacklists (`.git`, `node_modules`, `venv`), extracts code text within memory budgets (or uploads PDF via Gemini File API), and queries Google Gemini against the instructor's hidden rubric.
   4. **Student receives Socratic checklist:** The mobile interface renders a formative evaluation dashboard featuring an integer `readiness_score` (1-10), a checklist of missing deliverables, common pitfall warnings, and Socratic guiding questions. The AI strictly guides student reasoning without providing solutions or writing corrected code.
