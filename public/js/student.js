@@ -1073,10 +1073,27 @@ async function startAcousticVerification() {
     document.getElementById('simulateHallwayToggle').checked : false;
 
   try {
-    // Stage 1: 3-second Speech Envelope & Baseline capture (60 frames @ 50ms)
-    const sampleResult = await dspClient.captureSpeechEnvelope(3000, (remainingSec) => {
-      countdownText.textContent = remainingSec > 0 ? remainingSec.toString() : '1';
-    });
+    const isBeaconOnly = activeCheckpoint.verificationMode === 'beacon_only';
+    let sampleResult = {
+      timestampStart: Date.now(),
+      timestampStop: Date.now(),
+      speechEnvelope: [],
+      dominantPeaks: [],
+      normalizedSpectrum: [],
+      sampleRate: dspClient.audioCtx ? dspClient.audioCtx.sampleRate : 44100
+    };
+
+    if (isBeaconOnly) {
+      // Ensure mic permission is acquired up front, then skip 3s speech capture
+      if (!dspClient.isMicActive) {
+        await dspClient.requestRawMicrophone();
+      }
+    } else {
+      // Stage 1: 3-second Speech Envelope & Baseline capture (60 frames @ 50ms)
+      sampleResult = await dspClient.captureSpeechEnvelope(3000, (remainingSec) => {
+        countdownText.textContent = remainingSec > 0 ? remainingSec.toString() : '1';
+      });
+    }
 
     countdownText.textContent = '...';
 
@@ -1113,25 +1130,45 @@ async function startAcousticVerification() {
       return;
     }
 
-    // If Stage 1 is inconclusive (quiet room), standby for Stage 2 Beacon at second 20
+    // If Stage 1 is inconclusive (quiet room), standby for the single Stage 2 Beacon at 20.0s
     if (verifyResult.status === 'AWAIT_STAGE_2') {
-      countdownText.textContent = '⏱️';
       const promptEl = document.getElementById('samplingPromptText');
-      if (promptEl) {
-        promptEl.textContent = 'Syncing with beacon chime (second 20)...';
+
+      // Use server-side delta (expiresAt - serverTime) to eliminate client/server clock skew.
+      // Single beacon plays at 20.0s (5000ms before the 25s expiresAt).
+      const serverNow = verifyResult.serverTime || (Date.now() + serverTimeOffset);
+      const expiresAtMs = verifyResult.expiresAt || activeCheckpoint.expiresAt || (serverNow + 10000);
+      const remainingMs = Math.max(0, expiresAtMs - serverNow);
+      const msUntilBeacon = Math.max(0, remainingMs - 5000);
+      // Start listening 900ms before the 20.0s chime to capture a 2500ms window (19.1s - 21.6s)
+      const waitMs = Math.max(0, msUntilBeacon - 900);
+
+      if (waitMs > 0) {
+        if (promptEl) {
+          promptEl.textContent = 'Waiting for classroom beacon ping (sec 20)...';
+        }
+        const waitStart = Date.now();
+        await new Promise((resolve) => {
+          const updateWaitUI = () => {
+            const leftMs = Math.max(0, waitMs - (Date.now() - waitStart));
+            countdownText.textContent = `${Math.ceil(leftMs / 1000)}s`;
+            if (leftMs <= 0) {
+              clearInterval(waitTicker);
+              resolve();
+            }
+          };
+          const waitTicker = setInterval(updateWaitUI, 250);
+          updateWaitUI();
+        });
       }
 
-      // Calculate time until second 20.0 (beacon chime)
-      // expiresAt is 25s from trigger. Second 20 is (expiresAt - 5000ms)
-      const targetTimeMs = (verifyResult.expiresAt || activeCheckpoint.expiresAt || (Date.now() + 10000)) - 5000;
-      const nowServer = Date.now() + serverTimeOffset;
-      // Start listening 1500ms before second 20.0 (at second 18.5) to capture a wide 3.0s window (sec 18.5 - 21.5)
-      const waitMs = Math.max(0, targetTimeMs - nowServer - 1500);
+      if (promptEl) {
+        promptEl.textContent = 'Listening for beacon chime...';
+      }
+      countdownText.textContent = '🎙️';
 
-      await new Promise(r => setTimeout(r, waitMs));
-
-      // Capture 3000ms FFT slice covering second 18.5 to 21.5 (fftSize = 4096)
-      const stage2Sample = await dspClient.captureFftDbSlice(3000, 4096);
+      // Capture 2500ms FFT slice (fftSize = 4096) and select cleanest tonal frame
+      const stage2Sample = await dspClient.captureFftDbSlice(2500, 4096);
       dspClient.terminateTracks(); // Terminate mic tracks permanently!
 
       const res2 = await fetch('/api/attendance/verify', {
@@ -1258,6 +1295,9 @@ function showVerificationResult(result) {
         return `• ${d.freq}Hz: SNR ${d.snrDb}dB (Peak: ${d.peakDb}dB, Floor: ${d.localNoiseFloorDb}dB) ${d.detected ? '✓' : '✗'}${note}`;
       }).join('<br>');
       metricDetail += `<div style="margin-top:0.35rem; padding:0.35rem; background:rgba(0,0,0,0.15); border-radius:4px; font-size:0.68rem; line-height:1.4;">${breakdown}</div>`;
+      if (debugDetails.powerSpreadOk === false) {
+        metricDetail += `<div style="margin-top:0.25rem; font-size:0.68rem; color:var(--accent-red);">⚠️ Tone balance spread: ${debugDetails.powerSpreadDb}dB (max 25dB)</div>`;
+      }
     }
   } else if (result.method === 'ROOM_SPECTRAL') {
     const cosVal = result.cosineSimilarity !== undefined ? result.cosineSimilarity : (debugDetails.cosineSimilarity !== undefined ? debugDetails.cosineSimilarity : null);
