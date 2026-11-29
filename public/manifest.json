@@ -9,7 +9,7 @@
   "orientation": "portrait",
   "icons": [
     {
-      "src": "/docs/assets/eduflow_ui_mockup.jpg",
+      "src": "/eduflow-icon.jpg",
       "sizes": "512x512",
       "type": "image/jpeg"
     }

@@ -4,10 +4,6 @@
 
 ---
 
-![EduFlow UI Showcase](./docs/assets/eduflow_ui_mockup.jpg)
-
----
-
 ## 1. Executive Summary
 
 EduFlow consolidates higher-education classroom operations into a unified web session accessed via a 4-digit PIN. Operating without proprietary hardware, third-party mobile applications, or biometric surveillance, the platform addresses four core pedagogical requirements:

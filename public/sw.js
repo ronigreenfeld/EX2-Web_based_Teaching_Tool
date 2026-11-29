@@ -50,8 +50,8 @@ self.addEventListener('push', (event) => {
   
   const options = {
     body: data.body || 'Attendance Check Active - 45s remaining',
-    icon: '/docs/assets/eduflow_ui_mockup.jpg',
-    badge: '/docs/assets/eduflow_ui_mockup.jpg',
+    icon: '/eduflow-icon.jpg',
+    badge: '/eduflow-icon.jpg',
     vibrate: [200, 100, 200, 100, 400],
     data: {
       url: `/student.html?pin=${data.pin || ''}`

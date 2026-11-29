@@ -914,8 +914,8 @@ function dispatchSystemNotification(checkpointData) {
   const title = `EduFlow: Active Attendance Check! ⚡`;
   const options = {
     body: `Lecturer started attendance check (#${checkpointData.checkpointIndex}) - Tap to verify presence (25s)!`,
-    icon: '/docs/assets/eduflow_ui_mockup.jpg',
-    badge: '/docs/assets/eduflow_ui_mockup.jpg',
+    icon: '/eduflow-icon.jpg',
+    badge: '/eduflow-icon.jpg',
     vibrate: [300, 150, 300, 150, 500],
     tag: 'eduflow-checkpoint',
     renotify: true,
