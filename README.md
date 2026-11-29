@@ -57,6 +57,10 @@ flowchart TD
 * **Stage 2 (Room Baseline Resonance & Muffled Barrier Gate):** Measures ambient stationary room frequencies (150Hz-450Hz) via Cosine Similarity and Peak Overlap Ratio ($\ge 60\%$). Standardized 50Hz frequency binning neutralizes hardware sample rate differences (44.1kHz mobile vs. 48kHz desktop). Includes an active Muffled Door Barrier Gate that evaluates formant transmission above 500Hz: if acoustic barrier attenuation is detected (e.g. listening through a closed hallway door), confidence is hard-capped at $\le 28\%$ and rejected.
 * **Stage 3 (Dynamic Acoustic Beacon Chime):** Serves as an automated fallback for quiet rooms where speech and ambient noise are absent. The host emits a 400ms chord (1850Hz, 2450Hz, 3100Hz) at second 20.0 of the active window. Incorporates $1/N$ dynamic speaker gain to prevent DAC clipping, multi-window FFT peak frame extraction, and server-side delta timing to eliminate client clock skew.
 
+| Student Checkpoint Trigger (Mobile PWA) | Clean Verification Result (Stage 1 Pass) |
+| :---: | :---: |
+| <img src="./docs/assets/screenshot_student_checkpoint.jpg" width="260" alt="Student Checkpoint Prompt"/> | <img src="./docs/assets/screenshot_student_verified.jpg" width="260" alt="Student Verified Screen"/> |
+
 ---
 
 ## 3. Key Functional Modules
@@ -81,6 +85,9 @@ flowchart LR
 ```
 
 ### Module 1: Live Lecturer Cockpit & Roster Management
+
+![Lecturer Live Session Cockpit](./docs/assets/screenshot_lecturer_cockpit.jpg)
+
 * **Single-Screen Cockpit:** Centralizes PIN display, real-time presence counters, interactive Q&A queue, active poll charts, and silent pace feedback without viewport scrolling.
 * **Historical Lesson Playback:** Allows instructors to select past lessons by date and topic, review historical rosters, and inspect per-checkpoint verification logs.
 * **Academic Multi-Course Support:** Switch dynamically between course presets (CS101, MATH201, EE302) or upload custom roster spreadsheets.
@@ -100,6 +107,9 @@ flowchart LR
 * **Socratic Pedagogical Guardrails:** Computes an integer readiness score (1-10), missing deliverables checklist, and common pitfall warnings. The LLM acts strictly as a Socratic tutor, formulating guiding questions and never writing code solutions.
 
 ### Module 4: Post-Lecture Multimodal Summarizer (FR-15)
+
+![Post-Lecture AI Video Summarizer](./docs/assets/screenshot_ai_summarizer.jpg)
+
 * **Media & Timeline Cross-Referencing:** Analyzes 3-5 minute lecture recordings synchronized with student backchannel question timestamps using Google Gemini.
 * **Structured 5-Part Output:**
   1. **TL;DR:** Cohort announcement summary ready for email dispatch.

@@ -18,7 +18,7 @@
 
 ## 2. Interaction Overview & Visual Workspace
 
-![EduFlow User Interface Mockup](./assets/eduflow_ui_mockup.jpg)
+![Lecturer Live Session Cockpit](./assets/screenshot_lecturer_cockpit.jpg)
 
 ```mermaid
 flowchart TD
@@ -91,6 +91,10 @@ flowchart TD
   12. If Cosine Similarity $\ge 60\%$ and mid-high formants are verified, server returns HTTP 200 `STAGE_1_VERIFIED`, client terminates microphone tracks, displays "Verified via Stage 2 (Room Resonance)", and automatically returns to Standby Mode after 3 seconds.
   13. Lecturer dashboard increments the live "Present" metric and marks the student green on the real-time roster.
 * **Alternate Flow (Stage 3 Beacon Fallback):** If Stages 1 and 2 are inconclusive, the host automatically plays a 400ms chord (1850Hz, 2450Hz, 3100Hz) at second 20.0 with $1/N$ dynamic gain. The student client captures an 800ms window, validates relative SNR $\ge 5.0\text{dB}$, displays "Verified via Stage 3 (Acoustic Beacon)", and returns to Standby Mode.
+
+| Student Checkpoint Trigger (Mobile PWA) | Clean Verification Result (Stage 1 Pass) |
+| :---: | :---: |
+| <img src="./assets/screenshot_student_checkpoint.jpg" width="240" alt="Student Checkpoint Prompt"/> | <img src="./assets/screenshot_student_verified.jpg" width="240" alt="Student Verified Screen"/> |
 
 ---
 
@@ -211,6 +215,8 @@ flowchart TD
      - **Confusion Hotspots:** Highlights specific video timestamps where student question volume spiked.
      - **Action Items:** Recommended code examples and follow-ups for the next session.
      - **Extracted Glossary:** Key technical terminology introduced during class.
+
+![Post-Lecture AI Video Summarizer](./assets/screenshot_ai_summarizer.jpg)
 
 ---
 
