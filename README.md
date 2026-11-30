@@ -4,6 +4,14 @@
 
 ---
 
+## Video Demonstration
+
+[![Watch EduFlow Demo Video](https://img.youtube.com/vi/JebwJObOInE/hqdefault.jpg)](https://youtu.be/JebwJObOInE?si=uv7uVnEQSGohe-7n)
+
+* [Watch on YouTube](https://youtu.be/JebwJObOInE?si=uv7uVnEQSGohe-7n) | [Repository Video Copy (MP4)](./docs/video/eduflow_demo.mp4)
+
+---
+
 ## 1. Executive Summary
 
 EduFlow consolidates higher-education classroom operations into a unified web session accessed via a 4-digit PIN. Operating without proprietary hardware, third-party mobile applications, or biometric surveillance, the platform addresses four core pedagogical requirements:
